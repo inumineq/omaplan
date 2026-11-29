@@ -30,6 +30,16 @@ Task::Status Task::statusFromString(const QString &text, bool *ok) {
     return Status::Todo;
 }
 
+// Line breaks, tabs, escapes: a title is pasted into later AI prompts and
+// terminal output, where these would pose as structure.
+static bool hasControlCharacter(const QString &text) {
+    for (const QChar c : text)
+        if (c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
+            || c.category() == QChar::Separator_Paragraph)
+            return true;
+    return false;
+}
+
 QString Task::validate(const Task *stored) const {
     // A value equal to the stored one passes: a rule added later must not
     // lock a task whose other fields the user edits.
@@ -44,9 +54,15 @@ QString Task::validate(const Task *stored) const {
             return QCoreApplication::translate("Task", "title is empty");
         if (title.size() > 200)
             return QCoreApplication::translate("Task", "title is longer than 200 characters");
+        if (hasControlCharacter(title))
+            return QCoreApplication::translate("Task", "title contains a line break or control character");
     }
-    if (!kept(&Task::project, *this) && project.size() > 100)
-        return QCoreApplication::translate("Task", "project is longer than 100 characters");
+    if (!kept(&Task::project, *this)) {
+        if (project.size() > 100)
+            return QCoreApplication::translate("Task", "project is longer than 100 characters");
+        if (hasControlCharacter(project))
+            return QCoreApplication::translate("Task", "project contains a line break or control character");
+    }
     if (!kept(&Task::priority, *this) && (priority < 1 || priority > 3))
         return QCoreApplication::translate("Task", "priority must be 1..3, got %1").arg(priority);
     if (!kept(&Task::durationMinutes, *this) && durationMinutes < 0)

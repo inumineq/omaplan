@@ -3,6 +3,7 @@
 #include "proposal.h"
 
 #include <QLocale>
+#include <QRegularExpression>
 #include <QTimeZone>
 
 QString buildSystemPrompt(const PromptContext &context)
@@ -64,8 +65,11 @@ QString buildUserPrompt(const QString &inputText, const QStringList &existingTas
     QString prompt = inputText.trimmed();
     if (!existingTasks.isEmpty()) {
         prompt += QStringLiteral("\n\nExisting tasks in the plan (context, do not repeat them unless asked):\n");
+        // One line per task: a title stored before control characters were
+        // refused must not start a line of its own.
+        static const QRegularExpression breaks(QStringLiteral("[\\x00-\\x1f\\x7f\\x{2028}\\x{2029}]"));
         for (const QString &line : existingTasks)
-            prompt += QStringLiteral("- %1\n").arg(line);
+            prompt += QStringLiteral("- %1\n").arg(QString(line).replace(breaks, QStringLiteral(" ")));
     }
     return prompt;
 }
