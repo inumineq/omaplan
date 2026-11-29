@@ -338,6 +338,11 @@ bool hasControlCharacter(const QString &text) {
     return false;
 }
 
+bool isModelName(const QString &value) {
+    static const QRegularExpression name(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"));
+    return name.match(value).hasMatch();
+}
+
 QString validate(const ConfigKey &key, const QString &value) {
     // A line break would split the line in the file into new keys.
     if (hasControlCharacter(value))
@@ -368,6 +373,9 @@ QString validate(const ConfigKey &key, const QString &value) {
         if (!code.match(value).hasMatch())
             return QStringLiteral("language must be a two-letter code such as da or en");
     }
+    if (key.key == QLatin1String("model") && !isModelName(value))
+        return QStringLiteral("%1 must be a model name: letters, digits and . _ : / @ -, not starting with a "
+                              "symbol, at most 100 characters").arg(key.name);
     if (key.section == QLatin1String("projects") && !isPaletteSlot(value))
         return QStringLiteral("a project colour must be a palette slot: %1").arg(paletteSlots().join(QStringLiteral(", ")));
     return {};
@@ -383,6 +391,8 @@ ConfigFile::ConfigFile(const QString &path)
         m_lines = splitLines(QString::fromUtf8(file.readAll()));
         if (!m_lines.isEmpty() && m_lines.last().isEmpty())
             m_lines.removeLast(); // the final newline
+    } else if (file.exists()) {
+        m_readError = file.errorString();
     }
 }
 
@@ -474,19 +484,36 @@ void ConfigFile::unset(const QString &section, const QString &key) {
 }
 
 bool ConfigFile::save(QString *error) const {
-    const QString dir = QFileInfo(m_path).absolutePath();
-    if (!QDir().mkpath(dir)) {
-        if (error) *error = QStringLiteral("cannot create directory %1").arg(dir);
+    if (!m_readError.isEmpty()) {
+        if (error) *error = QStringLiteral("%1 exists but cannot be read (%2); not replacing it").arg(m_path, m_readError);
         return false;
     }
+    if (!makeDirectory(m_path, error))
+        return false;
+    // QSaveFile writes through a symlink and keeps an existing file's mode.
+    const bool isNew = !QFileInfo::exists(m_path);
     QSaveFile file(m_path);
     // A folder no temp file can be made in fails the save; the old config is
     // never truncated and rewritten in place.
     file.setDirectWriteFallback(false);
     const QByteArray bytes = (text() + QLatin1Char('\n')).toUtf8();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    if (!file.open(QIODevice::WriteOnly)
+        || (isNew && !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+        || file.write(bytes) != bytes.size() || !file.commit()) {
         if (error) *error = QStringLiteral("%1: %2").arg(m_path, file.errorString());
         return false;
     }
+    return true;
+}
+
+bool ConfigFile::makeDirectory(const QString &filePath, QString *error) {
+    const QString dir = QFileInfo(filePath).absolutePath();
+    if (QFileInfo::exists(dir))
+        return true;
+    if (!QDir().mkpath(dir)) {
+        if (error) *error = QStringLiteral("cannot create directory %1").arg(dir);
+        return false;
+    }
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     return true;
 }

@@ -105,6 +105,9 @@ bool isPaletteSlot(const QString &value);
 // An empty value passes (it means "unset"); a control character never does,
 // in the value or in a project name.
 QString validate(const ConfigKey &key, const QString &value);
+// A model name as engines take it ("sonnet", "llama3.1:8b"): it goes on a
+// command line, so it may never start with "-" or hold spaces.
+bool isModelName(const QString &value);
 // C0 and C1 controls, DEL, U+2028 and U+2029: anything a reader may break a line at.
 bool hasControlCharacter(const QString &text);
 // Whether an agent (MCP) may set the key: language, dates.*, projects.*, the
@@ -131,7 +134,13 @@ public:
     // Every key set in a section, in file order (for [projects]).
     QStringList keys(const QString &section) const;
     QString text() const { return m_lines.join(QLatin1Char('\n')); }
+    // Refuses (with an error) when the file existed but could not be read:
+    // writing would replace settings this object never saw. A new file is
+    // private (0600); an existing one keeps its mode, and a symlink stays.
     bool save(QString *error = nullptr) const;
+    // Creates the folder for a config file at `filePath`, private (0700)
+    // when it is new: the file names projects and the engine command.
+    static bool makeDirectory(const QString &filePath, QString *error = nullptr);
 
 private:
     // line: the last occurrence, the one AppConfig::load uses; lines: all of them.
@@ -140,4 +149,5 @@ private:
 
     QString m_path;
     QStringList m_lines;
+    QString m_readError; // set when the file exists but cannot be read
 };

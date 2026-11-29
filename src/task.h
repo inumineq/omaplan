@@ -34,10 +34,19 @@ struct Task {
     static QString statusToString(Status status);
     static Status statusFromString(const QString &text, bool *ok = nullptr);
 
-    // Empty string when valid, otherwise a human-readable reason.
-    QString validate() const;
+    // Empty string when valid, otherwise a human-readable reason. With
+    // `stored`, a field equal to its stored value passes, so a value written
+    // under older rules does not block editing the task's other fields.
+    QString validate(const Task *stored = nullptr) const;
 
+    // Times to the minute, as the export schema has them.
     QJsonObject toJson() const;
+    // toJson with times to the millisecond, for copies that must come back
+    // exactly: the change log and the task a patch is merged into.
+    QJsonObject toExactJson() const;
+    // ok is false when the status or a date does not parse. It does not
+    // apply validate(): the change log holds tasks written under older
+    // rules, so callers taking new input validate themselves.
     static Task fromJson(const QJsonObject &json, bool *ok = nullptr);
 };
 

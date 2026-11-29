@@ -25,6 +25,9 @@ public:
     // Longer input fails at once with its length. Far beyond any plan text,
     // and well inside what the engines accept.
     static constexpr int maxTextLength = 100 * 1000;
+    // An answer (or stderr) past this is no plan; the run fails at the limit
+    // rather than buffering without end.
+    static constexpr qsizetype maxOutputBytes = 1024 * 1024;
 
     explicit AiEngine(QObject *parent = nullptr);
     ~AiEngine() override;
@@ -77,6 +80,8 @@ protected:
 
     void finishWithRaw(const QString &rawResponse);
     void fail(const QString &message);
+    // fail() for output past maxOutputBytes.
+    void failTooLarge();
 
     // Declares an external binary this engine needs; used by available().
     void setRequiredTool(const QString &toolName);
@@ -84,6 +89,7 @@ protected:
 private slots:
     void onTimeout();
     void onProcessReadyRead();
+    void onProcessReadyReadError();
     void onProcessFinished(int exitCode, QProcess::ExitStatus status);
     void onProcessErrorOccurred(QProcess::ProcessError error);
 

@@ -6,6 +6,9 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <signal.h>
+#include <unistd.h>
+
 AiEngine::AiEngine(QObject *parent)
     : QObject(parent)
     , m_timer(new QTimer(this))
@@ -69,6 +72,10 @@ void AiEngine::kill()
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
+            // The engine leads its own process group (see launch), so this
+            // also stops what a wrapper such as `sh -c` started.
+            if (const qint64 pid = m_process->processId(); pid > 0)
+                ::kill(-pid_t(pid), SIGKILL);
             m_process->kill();
             // Bounded wait so the object is never destroyed while the
             // process still runs (SIGKILL is effectively immediate).
@@ -108,9 +115,13 @@ QProcess *AiEngine::launch(const QString &program, const QStringList &arguments,
     if (!workingDirectory.isEmpty())
         m_process->setWorkingDirectory(workingDirectory);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &AiEngine::onProcessReadyRead);
+    connect(m_process, &QProcess::readyReadStandardError, this, &AiEngine::onProcessReadyReadError);
     connect(m_process, &QProcess::finished, this, &AiEngine::onProcessFinished);
     connect(m_process, &QProcess::errorOccurred, this, &AiEngine::onProcessErrorOccurred);
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
+    // A session and process group of its own, so a timeout or cancel can
+    // signal every process the engine started, not only the direct child.
+    m_process->setChildProcessModifier([] { ::setsid(); });
     // Write stdin only once the process has actually started; writing or
     // closing the channel before start() can lose the EOF, and a command
     // like `cat` would then wait for stdin forever.
@@ -125,8 +136,25 @@ QProcess *AiEngine::launch(const QString &program, const QStringList &arguments,
 
 void AiEngine::onProcessReadyRead()
 {
-    if (m_process)
-        m_stdout += m_process->readAllStandardOutput();
+    if (!m_process)
+        return;
+    m_stdout += m_process->readAllStandardOutput();
+    if (m_stdout.size() > maxOutputBytes)
+        failTooLarge();
+}
+
+void AiEngine::onProcessReadyReadError()
+{
+    if (!m_process)
+        return;
+    m_stderr += m_process->readAllStandardError();
+    if (m_stderr.size() > maxOutputBytes)
+        failTooLarge();
+}
+
+void AiEngine::failTooLarge()
+{
+    fail(tr("Engine '%1' wrote more than 1 MiB; Omaplan stopped it.").arg(displayName()));
 }
 
 void AiEngine::onProcessErrorOccurred(QProcess::ProcessError error)
@@ -150,6 +178,10 @@ void AiEngine::onProcessFinished(int exitCode, QProcess::ExitStatus status)
     if (m_process) {
         m_stdout += m_process->readAllStandardOutput();
         m_stderr += m_process->readAllStandardError();
+    }
+    if (m_stdout.size() > maxOutputBytes || m_stderr.size() > maxOutputBytes) {
+        failTooLarge();
+        return;
     }
     if (status != QProcess::NormalExit || exitCode != 0) {
         QString err = QString::fromUtf8(m_stderr).trimmed();
@@ -230,6 +262,14 @@ std::unique_ptr<AiEngine> createEngine(const QString &id, const QString &modelOv
     } else {
         if (error)
             *error = QObject::tr("Unknown engine '%1'. Choose vibe, claude, local or command.").arg(id);
+        return nullptr;
+    }
+    // The model goes on the engine's command line; config set checks it,
+    // but config.toml can be edited by hand and --model comes as is.
+    const QString model = engine->modelInfo();
+    if (!model.isEmpty() && !ConfigKeys::isModelName(model)) {
+        if (error)
+            *error = QObject::tr("'%1' is not a model name.").arg(model);
         return nullptr;
     }
     engine->setTimeoutMs(config.timeoutSeconds * 1000);

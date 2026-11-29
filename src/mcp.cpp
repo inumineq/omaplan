@@ -8,6 +8,8 @@
 
 #include "actions.h"
 #include "config.h"
+#include "datewords.h"
+#include "uilanguage.h"
 
 static const QStringList kProtocolVersions = {
     QStringLiteral("2025-06-18"), QStringLiteral("2025-03-26"), QStringLiteral("2024-11-05")};
@@ -355,6 +357,10 @@ QJsonValue McpServer::handle(const QJsonValue &message) {
     if (method == QLatin1String("tools/list"))
         return resultResponse(id, toolList());
     if (method == QLatin1String("tools/call")) {
+        // The server runs for a whole agent session, and `config set
+        // dates.order` may run in another process meanwhile: read the date
+        // convention afresh for every call, as a CLI run would.
+        DateConvention::setActive(DateConvention::resolve(AppConfig::load(), UiLanguage::current()));
         const QString name = params.value(QStringLiteral("name")).toString();
         const QJsonObject result = callTool(name, params.value(QStringLiteral("arguments")).toObject());
         if (result.isEmpty())

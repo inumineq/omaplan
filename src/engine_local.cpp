@@ -125,8 +125,11 @@ protected:
 
         m_reply = m_nam->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
         connect(m_reply, &QNetworkReply::readyRead, this, [this] {
-            if (m_reply)
-                m_replyBuffer += m_reply->readAll();
+            if (!m_reply)
+                return;
+            m_replyBuffer += m_reply->readAll();
+            if (m_replyBuffer.size() > maxOutputBytes)
+                failTooLarge();
         });
         connect(m_reply, &QNetworkReply::finished, this, [this] {
             if (!isRunning() || !m_reply)
@@ -134,6 +137,11 @@ protected:
             QNetworkReply *reply = m_reply;
             m_reply = nullptr;
             m_replyBuffer += reply->readAll();
+            if (m_replyBuffer.size() > maxOutputBytes) {
+                reply->deleteLater();
+                failTooLarge();
+                return;
+            }
             const QNetworkReply::NetworkError netError = reply->error();
             const QString errorString = reply->errorString();
             const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

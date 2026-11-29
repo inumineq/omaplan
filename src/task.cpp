@@ -30,26 +30,50 @@ Task::Status Task::statusFromString(const QString &text, bool *ok) {
     return Status::Todo;
 }
 
-QString Task::validate() const {
+// Line breaks, tabs, escapes: a title is pasted into later AI prompts and
+// terminal output, where these would pose as structure.
+static bool hasControlCharacter(const QString &text) {
+    for (const QChar c : text)
+        if (c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line
+            || c.category() == QChar::Separator_Paragraph)
+            return true;
+    return false;
+}
+
+QString Task::validate(const Task *stored) const {
+    // A value equal to the stored one passes: a rule added later must not
+    // lock a task whose other fields the user edits.
+    const auto kept = [stored](auto Task::*field, const Task &self) {
+        return stored && self.*field == stored->*field;
+    };
     const QUuid uuid(id);
     if (uuid.isNull())
         return QCoreApplication::translate("Task", "id is not a UUID: %1").arg(id);
-    if (title.trimmed().isEmpty())
-        return QCoreApplication::translate("Task", "title is empty");
-    if (title.size() > 200)
-        return QCoreApplication::translate("Task", "title is longer than 200 characters");
-    if (project.size() > 100)
-        return QCoreApplication::translate("Task", "project is longer than 100 characters");
-    if (priority < 1 || priority > 3)
+    if (!kept(&Task::title, *this)) {
+        if (title.trimmed().isEmpty())
+            return QCoreApplication::translate("Task", "title is empty");
+        if (title.size() > 200)
+            return QCoreApplication::translate("Task", "title is longer than 200 characters");
+        if (hasControlCharacter(title))
+            return QCoreApplication::translate("Task", "title contains a line break or control character");
+    }
+    if (!kept(&Task::project, *this)) {
+        if (project.size() > 100)
+            return QCoreApplication::translate("Task", "project is longer than 100 characters");
+        if (hasControlCharacter(project))
+            return QCoreApplication::translate("Task", "project contains a line break or control character");
+    }
+    if (!kept(&Task::priority, *this) && (priority < 1 || priority > 3))
         return QCoreApplication::translate("Task", "priority must be 1..3, got %1").arg(priority);
-    if (durationMinutes < 0)
+    if (!kept(&Task::durationMinutes, *this) && durationMinutes < 0)
         return QCoreApplication::translate("Task", "duration must not be negative, got %1").arg(durationMinutes);
     if (start.isValid() && startHasTime && !start.time().isValid())
         return QCoreApplication::translate("Task", "start has a time flag but no valid time");
-    for (const QString &guess : guesses)
-        if (!guessableFields().contains(guess))
-            return QCoreApplication::translate("Task", "unknown guessed field: %1").arg(guess);
-    if (!captureId.isEmpty() && QUuid(captureId).isNull())
+    if (!kept(&Task::guesses, *this))
+        for (const QString &guess : guesses)
+            if (!guessableFields().contains(guess))
+                return QCoreApplication::translate("Task", "unknown guessed field: %1").arg(guess);
+    if (!kept(&Task::captureId, *this) && !captureId.isEmpty() && QUuid(captureId).isNull())
         return QCoreApplication::translate("Task", "capture id is not a UUID: %1").arg(captureId);
     return {};
 }
@@ -101,6 +125,20 @@ QJsonObject Task::toJson() const {
     return json;
 }
 
+QJsonObject Task::toExactJson() const {
+    const auto exact = [](const QDateTime &dateTime) {
+        return dateTime.isValid() ? dateTime.toString(Qt::ISODateWithMs) : QString();
+    };
+    QJsonObject json = toJson();
+    if (startHasTime)
+        json["start"] = exact(start);
+    if (deadlineHasTime)
+        json["deadline"] = exact(deadline);
+    json["created"] = exact(created);
+    json["modified"] = exact(modified);
+    return json;
+}
+
 Task Task::fromJson(const QJsonObject &json, bool *ok) {
     Task task;
     task.id = json["id"].toString();
@@ -129,6 +167,6 @@ Task Task::fromJson(const QJsonObject &json, bool *ok) {
     const bool datesOk = (json["start"].toString().isEmpty() || task.start.isValid())
                          && (json["deadline"].toString().isEmpty() || task.deadline.isValid());
     if (ok)
-        *ok = statusOk && datesOk && task.validate().isEmpty();
+        *ok = statusOk && datesOk;
     return task;
 }

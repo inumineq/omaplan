@@ -1,5 +1,6 @@
 #include "store.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -87,7 +88,13 @@ bool Store::open(QString *error) {
     pragma.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
     pragma.exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
 
-    return migrate(error);
+    // A failed migration (e.g. a schema from a newer build) leaves the
+    // store closed, so isOpen() is false and nothing writes into it.
+    if (!migrate(error)) {
+        close();
+        return false;
+    }
+    return true;
 }
 
 bool Store::makePrivateDirectory(const QString &path) {
@@ -406,21 +413,22 @@ void Store::rollback() {
     QSqlQuery(m_db).exec(QStringLiteral("ROLLBACK"));
 }
 
+static bool hasValidId(const Task &task, QString *error) {
+    if (!QUuid(task.id).isNull())
+        return true;
+    if (error) *error = QCoreApplication::translate("Task", "id is not a UUID: %1").arg(task.id);
+    return false;
+}
+
 bool Store::insertTask(const Task &task, QString *error) {
-    const QString validation = task.validate();
-    if (!validation.isEmpty()) {
-        if (error) *error = validation;
+    if (!hasValidId(task, error))
         return false;
-    }
     return writeTask(task, false, error);
 }
 
 bool Store::replaceTask(const Task &task, QString *error) {
-    const QString validation = task.validate();
-    if (!validation.isEmpty()) {
-        if (error) *error = validation;
+    if (!hasValidId(task, error))
         return false;
-    }
     Task existing;
     if (!this->task(task.id, &existing, error))
         return false;
@@ -439,11 +447,20 @@ bool Store::deleteTask(const QString &id, QString *error) {
         if (error) *error = query.lastError().text();
         return false;
     }
-    return query.numRowsAffected() > 0 || true;
+    if (query.numRowsAffected() > 0)
+        return true;
+    if (error) *error = tr("No task with id %1").arg(id);
+    return false;
+}
+
+// A task as the change log keeps it, to the millisecond, so undo restores
+// it exactly. Rows from older builds, minutes only, still parse.
+static QString changeJson(const Task &task) {
+    return QString::fromUtf8(QJsonDocument(task.toExactJson()).toJson(QJsonDocument::Compact));
 }
 
 qlonglong Store::logChange(const QString &source, const QString &kind, const QString &taskId,
-                           const Task *before, const Task *after, qlonglong undoOf) {
+                           const Task *before, const Task *after, qlonglong undoOf, QString *error) {
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
         "INSERT INTO changes (at, source, kind, task_id, before_json, after_json, undo_of, batch)"
@@ -452,14 +469,14 @@ qlonglong Store::logChange(const QString &source, const QString &kind, const QSt
     query.addBindValue(source);
     query.addBindValue(kind);
     query.addBindValue(taskId);
-    query.addBindValue(before ? QString::fromUtf8(QJsonDocument(before->toJson()).toJson(QJsonDocument::Compact))
-                               : QString());
-    query.addBindValue(after ? QString::fromUtf8(QJsonDocument(after->toJson()).toJson(QJsonDocument::Compact))
-                              : QString());
+    query.addBindValue(before ? changeJson(*before) : QString());
+    query.addBindValue(after ? changeJson(*after) : QString());
     query.addBindValue(undoOf > 0 ? QVariant(undoOf) : QVariant());
     query.addBindValue(m_batch.isEmpty() ? QVariant() : QVariant(m_batch));
-    if (!query.exec())
+    if (!query.exec()) {
+        if (error) *error = query.lastError().text();
         return 0;
+    }
     return query.lastInsertId().toLongLong();
 }
 
@@ -491,7 +508,7 @@ QString Store::createTask(const Task &input, const QString &source, QString *err
 
     if (!begin(error))
         return {};
-    if (!insertTask(task, error) || !logChange(source, QStringLiteral("create"), task.id, nullptr, &task)) {
+    if (!insertTask(task, error) || !logChange(source, QStringLiteral("create"), task.id, nullptr, &task, 0, error)) {
         rollback();
         return {};
     }
@@ -504,11 +521,6 @@ QString Store::createTask(const Task &input, const QString &source, QString *err
 
 bool Store::updateTask(const Task &input, const QString &source, QString *error) {
     Task task = input;
-    const QString validation = task.validate();
-    if (!validation.isEmpty()) {
-        if (error) *error = validation;
-        return false;
-    }
     if (!begin(error))
         return false;
     Task before;
@@ -516,9 +528,15 @@ bool Store::updateTask(const Task &input, const QString &source, QString *error)
         rollback();
         return false;
     }
+    const QString validation = task.validate(&before);
+    if (!validation.isEmpty()) {
+        if (error) *error = validation;
+        rollback();
+        return false;
+    }
     task.created = before.created;
     task.modified = QDateTime::currentDateTime();
-    if (!writeTask(task, true, error) || !logChange(source, QStringLiteral("update"), task.id, &before, &task)) {
+    if (!writeTask(task, true, error) || !logChange(source, QStringLiteral("update"), task.id, &before, &task, 0, error)) {
         rollback();
         return false;
     }
@@ -537,7 +555,7 @@ bool Store::removeTask(const QString &id, const QString &source, QString *error)
         rollback();
         return false;
     }
-    if (!deleteTask(id, error) || !logChange(source, QStringLiteral("delete"), id, &before, nullptr)) {
+    if (!deleteTask(id, error) || !logChange(source, QStringLiteral("delete"), id, &before, nullptr, 0, error)) {
         rollback();
         return false;
     }
@@ -631,17 +649,21 @@ Store::Change Store::rowToChange(const QSqlQuery &query) {
     change.undoOf = query.value("undo_of").toLongLong();
     change.redoOf = query.value("redo_of").toLongLong();
     change.batch = query.value("batch").toString();
-    const QString beforeJson = query.value("before_json").toString();
-    const QString afterJson = query.value("after_json").toString();
-    bool ok = false;
-    if (!beforeJson.isEmpty()) {
-        change.before = Task::fromJson(QJsonDocument::fromJson(beforeJson.toUtf8()).object(), &ok);
-        change.hasBefore = ok;
-    }
-    if (!afterJson.isEmpty()) {
-        change.after = Task::fromJson(QJsonDocument::fromJson(afterJson.toUtf8()).object(), &ok);
-        change.hasAfter = ok;
-    }
+    // Which sides are present decides what the change was (see
+    // invertChange), so presence is the text, never whether it parses.
+    // History is not checked against today's rules: it may predate them.
+    const auto parse = [&change](const QString &json, Task *out) {
+        if (json.isEmpty())
+            return false;
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        bool ok = false;
+        *out = Task::fromJson(doc.object(), &ok);
+        if (!doc.isObject() || !ok || QUuid(out->id).isNull())
+            change.damaged = true;
+        return true;
+    };
+    change.hasBefore = parse(query.value("before_json").toString(), &change.before);
+    change.hasAfter = parse(query.value("after_json").toString(), &change.after);
     return change;
 }
 

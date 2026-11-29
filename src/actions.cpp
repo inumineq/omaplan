@@ -95,7 +95,8 @@ ActionResult Actions::updateLocked(const QString &id, const QJsonObject &given, 
     if (patch.contains(QStringLiteral("guesses")) && !patch.contains(QStringLiteral("guessed")))
         patch.insert(QStringLiteral("guessed"), patch.take(QStringLiteral("guesses")));
     // Merge the patch over the current JSON, then re-validate the whole task.
-    QJsonObject json = current.toJson();
+    // Exact times: a field the patch leaves alone must not lose its seconds.
+    QJsonObject json = current.toExactJson();
     for (auto it = patch.begin(); it != patch.end(); ++it)
         json[it.key()] = it.value();
     // Only known fields may be patched; a typo ("tilte") is an error, not a
@@ -106,12 +107,12 @@ ActionResult Actions::updateLocked(const QString &id, const QJsonObject &given, 
             return {false, tr("Unknown or read-only field: %1").arg(it.key()), {}, {}};
     bool ok = false;
     const Task patched = Task::fromJson(json, &ok);
-    if (!ok) {
-        const QString why = patched.validate();
-        return {false, why.isEmpty() ? tr("Invalid status or date in: %1").arg(
-                                           QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact)))
-                                     : why, {}, {}};
-    }
+    if (!ok)
+        return {false, tr("Invalid status or date in: %1").arg(
+                           QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact))), {}, {}};
+    const QString why = patched.validate(&current);
+    if (!why.isEmpty())
+        return {false, why, {}, {}};
     if (!m_store->updateTask(patched, source, &error))
         return {false, error, {}, {}};
     QJsonObject payload;
@@ -138,6 +139,17 @@ ActionResult Actions::moveLocked(const QString &id, const QDateTime &when, bool 
     return {true, {}, tr("Moved %1 to %2").arg(id, whenText), payload};
 }
 
+// A local time in the spring daylight saving gap (02:30 on the last Sunday
+// of March in Europe) does not exist; QDateTime would quietly move it.
+static bool existsLocally(const QDate &date, const QTime &time, const QString &text, QString *error) {
+    if (QDateTime(date, time).time() == time)
+        return true;
+    if (error)
+        *error = QCoreApplication::translate("Actions", "%1 does not exist on %2 (daylight saving time): %3")
+                     .arg(time.toString(QStringLiteral("HH:mm")), date.toString(Qt::ISODate), text);
+    return false;
+}
+
 ActionResult Actions::moveTo(const QString &id, const QString &whenText, const QString &source) {
     QDateTime when;
     bool hasTime = false;
@@ -148,8 +160,13 @@ ActionResult Actions::moveTo(const QString &id, const QString &whenText, const Q
         Task task;
         if (!m_store->task(id, &task, &error))
             return {false, error, {}, {}};
-        if (!hasTime && task.startHasTime && task.start.isValid())
+        if (!hasTime && task.startHasTime && task.start.isValid()) {
+            // The task keeps its clock time, which may not exist on the new
+            // day (the spring daylight saving gap).
+            if (!existsLocally(when.date(), task.start.time(), whenText, &error))
+                return {false, error, {}, {}};
             return moveLocked(id, QDateTime(when.date(), task.start.time()), true, source);
+        }
         return moveLocked(id, when, hasTime, source);
     });
 }
@@ -193,7 +210,9 @@ static bool invertChange(Store *store, const Store::Change &change, const QStrin
     bool ok = false;
     Task before, after;
     bool hasBefore = false, hasAfter = false;
-    if (change.hasAfter && !change.hasBefore) {
+    if (change.damaged) {
+        *error = QCoreApplication::translate("Actions", "Change %1 cannot be undone").arg(change.id);
+    } else if (change.hasAfter && !change.hasBefore) {
         ok = store->deleteTask(change.after.id, error);
         before = change.after;
         hasBefore = true;
@@ -212,12 +231,8 @@ static bool invertChange(Store *store, const Store::Change &change, const QStrin
     if (!ok)
         return false;
     *loggedId = store->logChange(source, kind, change.taskId, hasBefore ? &before : nullptr,
-                                 hasAfter ? &after : nullptr, undoOf);
-    if (*loggedId <= 0) {
-        *error = QCoreApplication::translate("Actions", "Could not write the change log");
-        return false;
-    }
-    return true;
+                                 hasAfter ? &after : nullptr, undoOf, error);
+    return *loggedId > 0;
 }
 
 ActionResult Actions::undo(const QString &source) {
@@ -638,6 +653,10 @@ QJsonObject Actions::guiApprove(const QJsonObject &proposalJson, const QString &
 }
 
 ActionResult Actions::list(const ListFilter &filter) {
+    bool statusOk = false;
+    Task::statusFromString(filter.status, &statusOk);
+    if (!statusOk)
+        return {false, QCoreApplication::translate("Actions", "status must be todo or done"), {}, {}};
     if (filter.hasFrom && filter.hasTo && filter.from > filter.to)
         return {false, tr("The from date %1 is after the to date %2").arg(filter.from.toString(Qt::ISODate),
                                                                        filter.to.toString(Qt::ISODate)), {}, {}};
@@ -935,17 +954,6 @@ static bool dayOfMonthDate(const QDate &base, int day, QDate *out) {
             }
         }
     }
-    return false;
-}
-
-// A local time in the spring daylight saving gap (02:30 on the last Sunday
-// of March in Europe) does not exist; QDateTime would quietly move it.
-static bool existsLocally(const QDate &date, const QTime &time, const QString &text, QString *error) {
-    if (QDateTime(date, time).time() == time)
-        return true;
-    if (error)
-        *error = QCoreApplication::translate("Actions", "%1 does not exist on %2 (daylight saving time): %3")
-                     .arg(time.toString(QStringLiteral("HH:mm")), date.toString(Qt::ISODate), text);
     return false;
 }
 

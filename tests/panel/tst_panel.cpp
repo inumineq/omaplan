@@ -153,7 +153,8 @@ private slots:
         vibe.write("#!/bin/sh\nexit 1\n");
         vibe.close();
         vibe.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner);
-        qputenv("PATH", (m_dir.filePath("bin") + QStringLiteral(":/usr/bin:/bin")).toLocal8Bit());
+        // The test PATH (tests/testenv.cpp) holds plain tools and no AI CLI.
+        qputenv("PATH", QFile::encodeName(m_dir.filePath("bin")) + ':' + qgetenv("PATH"));
         // A slow fake engine: Test can be cancelled while it runs.
         QFile slow(m_dir.filePath("slow.sh"));
         QVERIFY(slow.open(QIODevice::WriteOnly));
