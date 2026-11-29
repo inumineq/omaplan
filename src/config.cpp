@@ -118,7 +118,8 @@ QStringList splitLines(const QString &text) {
 // A TOML string: "..." with \ and " escaped. The timeout is a bare number.
 QString formatValue(const QString &key, const QString &value) {
     static const QRegularExpression number(QStringLiteral("^\\d+$"));
-    if (key == QLatin1String("timeout") && number.match(value).hasMatch())
+    if ((key == QLatin1String("timeout") || key == QLatin1String("lead_minutes") || key == QLatin1String("morning"))
+        && number.match(value).hasMatch())
         return value;
     QString escaped = value;
     escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -226,6 +227,15 @@ AppConfig AppConfig::load(const QString &path) {
         } else if (section == QLatin1String("snapshot")) {
             if (key == QLatin1String("path"))
                 config.snapshotPath = value.startsWith(QLatin1String("~/")) ? QDir::homePath() + value.mid(1) : value;
+        } else if (section == QLatin1String("reminders")) {
+            bool ok = false;
+            const int number = value.toInt(&ok);
+            if (key == QLatin1String("lead_minutes") && ok)
+                config.reminderLeadMinutes = qBound(0, number, maxLeadMinutes);
+            else if (key == QLatin1String("morning") && value.toLower() == QLatin1String("off"))
+                config.reminderMorningHour = -1;
+            else if (key == QLatin1String("morning") && ok && number >= 0 && number <= 23)
+                config.reminderMorningHour = number;
         }
     }
     return withDefaults();
@@ -275,6 +285,13 @@ const QList<ConfigKey> &all() {
          QStringLiteral("How times are shown: 24h or 12h; auto follows the language.")},
         {QStringLiteral("snapshot.path"), QStringLiteral("snapshot"), QStringLiteral("path"), {}, {},
          QStringLiteral("Where plan.json for the read-only edition is written; empty = next to the database.")},
+        {QStringLiteral("reminders.lead_minutes"), QStringLiteral("reminders"), QStringLiteral("lead_minutes"), {},
+         QStringLiteral("0"),
+         QStringLiteral("Minutes before a task's start time that its reminder comes (0-1440); 0 = at the start time.")},
+        {QStringLiteral("reminders.morning"), QStringLiteral("reminders"), QStringLiteral("morning"), {},
+         QStringLiteral("8"),
+         QStringLiteral("Hour (0-23) when the day's reminders come for tasks without a time and for today's deadlines; "
+                        "off = none.")},
     };
     return keys;
 }
@@ -327,7 +344,9 @@ bool agentMaySet(const ConfigKey &key) {
         QStringLiteral("language"),          QStringLiteral("engine.default"),     QStringLiteral("engine.compare"),
         QStringLiteral("engine.timeout"),    QStringLiteral("engine.vibe.model"),  QStringLiteral("engine.claude.model"),
         QStringLiteral("engine.local.model")};
-    return keys.contains(key.name) || key.section == QLatin1String("dates") || key.section == QLatin1String("projects");
+    // reminders.* only times the reminders of the user's own tasks.
+    return keys.contains(key.name) || key.section == QLatin1String("dates") || key.section == QLatin1String("projects")
+           || key.section == QLatin1String("reminders");
 }
 
 bool hasControlCharacter(const QString &text) {
@@ -359,6 +378,19 @@ QString validate(const ConfigKey &key, const QString &value) {
         if (!ok || seconds < AppConfig::minTimeoutSeconds || seconds > AppConfig::maxTimeoutSeconds)
             return QStringLiteral("engine.timeout must be a whole number of seconds from %1 to %2")
                 .arg(AppConfig::minTimeoutSeconds).arg(AppConfig::maxTimeoutSeconds);
+    }
+    if (key.name == QLatin1String("reminders.lead_minutes")) {
+        bool ok = false;
+        const int minutes = value.toInt(&ok);
+        if (!ok || minutes < 0 || minutes > AppConfig::maxLeadMinutes)
+            return QStringLiteral("reminders.lead_minutes must be a whole number of minutes from 0 to %1")
+                .arg(AppConfig::maxLeadMinutes);
+    }
+    if (key.name == QLatin1String("reminders.morning") && value != QLatin1String("off")) {
+        bool ok = false;
+        const int hour = value.toInt(&ok);
+        if (!ok || hour < 0 || hour > 23)
+            return QStringLiteral("reminders.morning must be an hour from 0 to 23, or off");
     }
     if (key.name == QLatin1String("engine.compare")) {
         const QStringList ids = value.split(QLatin1Char(','), Qt::SkipEmptyParts);

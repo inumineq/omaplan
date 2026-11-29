@@ -131,7 +131,10 @@ and `--help` with examples. Dates accept ISO and expressions in English or Danis
 - `omaplan projects`, `omaplan summary [--week|--month]` – short text/JSON summary to give an agent context
 - `omaplan undo` – undo the latest change, whether it came from the GUI or the CLI
 - `omaplan doctor` – read-only health checks (database, schema, WAL, undo history, tasks, config.toml, plan.json,
-  the engine's tool, the agent skill); exit 1 with each problem and its fix on stderr
+  the engine's tool, the agent skill, the reminders); exit 1 with each problem and its fix on stderr
+- `omaplan due [--notify]` – the open tasks whose reminder is due; `--notify` sends each one once as a desktop
+  notification; `omaplan reminders install|uninstall|status` – the systemd user timer that runs it every minute
+  (see Reminders)
 - `omaplan snapshot <path>`, `omaplan ics [path]` (the calendar feed), `omaplan serve …` (read-only edition, phase 3)
 - `omaplan mcp` – MCP server over stdio with the same actions as tools
 - `omaplan skill install` – install the bundled agent skill in every agent directory that exists
@@ -150,6 +153,23 @@ database for changes), briefly marked with the source of the change ("from CLI")
 A short skill bundled in the binary: what Omaplan is, when the agent should use it ("put it in my plan",
 "what do I have this week"), the most important commands with examples, and the rule to show proposals before
 `--yes`, unless the user has asked to store directly.
+
+## Reminders
+
+Omaplan notifies only when the user turns reminders on with `omaplan reminders install`: a systemd user service and
+timer (`OnCalendar=minutely`, `Persistent=true`) under `$XDG_CONFIG_HOME/systemd/user` that run `omaplan due
+--notify` with the binary that installed them. Nothing installs them implicitly, the window keeps no timer of its
+own, and `uninstall` removes exactly the two files `install` wrote.
+
+- A task with a start time is due from `reminders.lead_minutes` (default 0) before its start until an hour after
+  it. A task dated today without a time, and a deadline today, are due from `reminders.morning` (default 8; `off`
+  for none), or by the deadline's own time when that is earlier. Done tasks never are.
+- Each reminder (task, kind, moment) is sent once and then recorded in the database (table `notified`, one owner:
+  the store), so a second run is silent, a crash between sending and recording sends it twice at worst, a new start
+  time re-arms it and done ends it.
+- A notification is a D-Bus `Notify` call through `busctl`, as Omarchy sends them: app name Omaplan, icon
+  `omaplan`, normal urgency, the title as the summary (plain text) and the time and project as the body, markup
+  escaped. Every value is one argument; no shell is involved.
 
 ## Read-only edition on the tailnet (addition, phase 3)
 
@@ -188,7 +208,7 @@ descriptions, code and documentation are always English. User input may be in an
 
 Replanning, real recurrence, import from calendars (.ics) and writing back from a calendar (the read-only feed
 exists), Google Calendar, sync between machines,
-writing through the read-only edition, notifications.
+writing through the read-only edition.
 
 ## Phases
 

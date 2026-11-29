@@ -50,8 +50,15 @@ static void printHelp(QTextStream &out) {
         "                        settings in config.toml (engine.default, engine.claude.model, dates.order,\n"
         "                        projects.<name>, ...); `config list` shows every key\n"
         "  engines               the AI engines: installed or not, and the model each one uses\n"
-        "  doctor                check the database, config.toml, plan.json, the AI engine's tool and the agent\n"
-        "                        skill; changes nothing. Exit 1 with each problem and its fix on stderr\n"
+        "  doctor                check the database, config.toml, plan.json, the AI engine's tool, the agent\n"
+        "                        skill and the reminders; changes nothing. Exit 1 with each problem and its fix on stderr\n"
+        "  due [--notify]        open tasks whose reminder is due now: a start time that has come (up to an hour\n"
+        "                        ago, reminders.lead_minutes early), or at reminders.morning a task for today\n"
+        "                        without a time and a deadline today. --notify sends each one once as a desktop\n"
+        "                        notification\n"
+        "  reminders install | uninstall | status\n"
+        "                        a systemd user timer that runs due --notify every minute; without it Omaplan\n"
+        "                        never notifies\n"
         "  skill install [--force]|uninstall   install/remove the bundled agent skill\n"
         "  mcp                   MCP server over stdio (claude mcp add omaplan -- omaplan mcp)\n"
         "  snapshot [path]       write plan.json for the read-only edition (also automatic after every change)\n"
@@ -72,7 +79,8 @@ static void printHelp(QTextStream &out) {
         "  omaplan undo --json\n"
         "  omaplan config set engine.claude.model sonnet\n"
         "  omaplan config set projects.Blog blue\n"
-        "  omaplan skill install --force   replace customized skill files\n");
+        "  omaplan skill install --force   replace customized skill files\n"
+        "  omaplan reminders install       notify at each task's start time\n");
 }
 
 // The flag names of 0.1, still accepted so habits and older skill
@@ -93,12 +101,12 @@ static const QHash<QString, QString> &legacyFlags() {
 
 // Splits "--flag value" pairs from positional arguments. A flag at the end, or
 // followed by another flag, gets an empty value; the switches (--yes,
-// --force, --today, --week, --month) never take a value, so `add --yes buy milk`
+// --force, --today, --week, --month, --notify) never take a value, so `add --yes buy milk`
 // keeps "buy". Old Danish flag names are stored under their English names.
 // Whether args[i], a flag, takes args[i + 1] as its value.
 static bool takesValue(const QStringList &args, int i) {
     static const QStringList switches = {QStringLiteral("yes"), QStringLiteral("force"), QStringLiteral("today"),
-                                         QStringLiteral("week"), QStringLiteral("month")};
+                                         QStringLiteral("week"), QStringLiteral("month"), QStringLiteral("notify")};
     const QString key = legacyFlags().value(args[i].mid(2), args[i].mid(2));
     return !switches.contains(key) && i + 1 < args.size() && !args[i + 1].startsWith(QLatin1String("--"));
 }
@@ -149,8 +157,9 @@ static const QHash<QString, QStringList> &commandFlags() {
         map.insert(QStringLiteral("serve"), {QStringLiteral("port"), QStringLiteral("bind"), QStringLiteral("host"),
                                              QStringLiteral("snapshot")});
         map.insert(QStringLiteral("summary"), {QStringLiteral("week"), QStringLiteral("month")});
+        map.insert(QStringLiteral("due"), {QStringLiteral("notify")});
         for (const char *command : {"show", "move", "done", "undone", "rm", "undo", "redo", "projects", "mcp", "snapshot", "ics",
-                                    "config", "engines", "doctor"})
+                                    "config", "engines", "doctor", "reminders"})
             map.insert(QLatin1String(command), {});
         return map;
     }();
@@ -298,6 +307,28 @@ int runCli(const QStringList &args, Store *store, QTextStream &out, QTextStream 
             return 0;
         err << report.error << "\n";
         return 1;
+    }
+
+    // The timer's units live under ~/.config; only the database path is
+    // needed (the timer gets --db when it is not the default one).
+    if (command == QLatin1String("reminders")) {
+        QStringList positional;
+        parseFlags(rest, &positional);
+        const QString sub = positional.value(0);
+        if (positional.size() != 1
+            || (sub != QLatin1String("install") && sub != QLatin1String("uninstall") && sub != QLatin1String("status"))) {
+            err << QObject::tr("Usage: omaplan reminders install | uninstall | status [--json]") << "\n";
+            return 1;
+        }
+        Actions actions(store);
+        const ActionResult result = sub == QLatin1String("install")     ? actions.remindersInstall()
+                                    : sub == QLatin1String("uninstall") ? actions.remindersUninstall()
+                                                                        : Actions::remindersStatus();
+        if (!result.ok) {
+            err << result.error << "\n";
+            return 1;
+        }
+        return emitResult(out, json, result);
     }
 
     // The read-only edition's web server reads plan.json only, never the
@@ -656,6 +687,21 @@ int runCli(const QStringList &args, Store *store, QTextStream &out, QTextStream 
             return 1;
         }
         return emitResult(out, json, result);
+    }
+
+    if (command == QLatin1String("due")) {
+        QStringList positional;
+        const auto flags = parseFlags(rest, &positional);
+        if (!positional.isEmpty()) {
+            err << QObject::tr("Usage: omaplan due [--notify] [--json]") << "\n";
+            return 1;
+        }
+        const ActionResult result = actions.due(flags.contains(QStringLiteral("notify")));
+        emitResult(out, json, result);
+        if (result.ok)
+            return 0;
+        err << result.error << "\n";
+        return 1;
     }
 
     err << QObject::tr("Unknown command: %1").arg(command) << "\n";

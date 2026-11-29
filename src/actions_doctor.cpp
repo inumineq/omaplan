@@ -1,7 +1,7 @@
 // `omaplan doctor` and the MCP tool `doctor`: read-only checks of everything
 // Omaplan depends on, one row each in the table below. Nothing here writes:
-// the database is opened read-only and never created or migrated, and no
-// engine is started.
+// the database is opened read-only and never created or migrated, no engine
+// is started, and systemctl is only asked whether the reminders timer runs.
 
 #include "actions.h"
 
@@ -9,15 +9,18 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QProcess>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <algorithm>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 
 #include "config.h"
 #include "engine.h"
+#include "reminders.h"
 #include "skill.h"
 #include "snapshot.h"
 #include "store.h"
@@ -54,7 +57,14 @@ struct Context {
     QString databasePath;
     std::unique_ptr<Store> store; // null: there is no database, or it does not open
     bool schemaIsCurrent = false;
+    std::optional<Reminders::State> reminders; // asked of systemctl once
 };
+
+const Reminders::State &remindersState(Context &c) {
+    if (!c.reminders)
+        c.reminders = Reminders::state();
+    return *c.reminders;
+}
 
 Outcome needsDatabase(const Context &c) {
     return c.store ? skipped(tr("the schema is not this build's; checked after the migration"))
@@ -229,6 +239,28 @@ Outcome checkSkill(Context &) {
     return ok(tr("the bundled version in %1").arg(current.join(QStringLiteral(", "))));
 }
 
+Outcome checkReminders(Context &c) {
+    const Reminders::State &state = remindersState(c);
+    if (!state.installed)
+        return ok(tr("off: Omaplan does not notify (omaplan reminders install turns them on)"));
+    const QString binary = QProcess::splitCommand(state.execStart).value(0);
+    if (!QFileInfo(binary).isExecutable())
+        return problem(tr("the timer runs %1, which is not there any more").arg(binary));
+    if (!state.known)
+        return problem(tr("installed, but systemctl cannot say whether the timer runs"));
+    if (!state.enabled || !state.active)
+        return problem(tr("installed, but the timer is not running"));
+    return ok(tr("on: the timer runs every minute"));
+}
+
+Outcome checkNotifier(Context &c) {
+    if (!remindersState(c).installed)
+        return skipped(tr("needs the reminders"));
+    if (Reminders::notifier().isEmpty())
+        return problem(tr("busctl is not on PATH, so reminders cannot be sent"));
+    return ok(tr("%1 sends them").arg(Reminders::notifier()));
+}
+
 struct Check {
     const char *name;
     std::function<Outcome(Context &)> run;
@@ -262,6 +294,10 @@ const QList<Check> &checks() {
          tr("Install the engine's tool, or choose an installed engine: omaplan engines, then omaplan config set engine.default <id>.")},
         {"skill", checkSkill,
          tr("Run omaplan skill install; add --force to replace an edited copy.")},
+        {"reminders", checkReminders,
+         tr("Run omaplan reminders install again: it rewrites the timer for this omaplan and starts it.")},
+        {"notifier", checkNotifier,
+         tr("Install systemd's busctl, which sends the notifications, or run omaplan reminders uninstall.")},
     };
     return table;
 }

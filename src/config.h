@@ -40,6 +40,10 @@
 //   [snapshot]
 //   path = "~/Sync/omaplan/plan.json"  # plan.json for the read-only edition (default: next to the database)
 //
+//   [reminders]                # used by `omaplan due --notify` (omaplan reminders install)
+//   lead_minutes = 0           # notify this many minutes before a start time (0-1440)
+//   morning = 8                # hour (0-23) for tasks without a time and today's deadlines; "off": none
+//
 // The names of 0.1 are read as aliases: [motor] for [engine], its
 // key `engine` for `default`, [motor.lokal] for [engine.local] and the engine
 // id "lokal" for "local".
@@ -68,6 +72,9 @@ struct AppConfig {
     QString dateOrder, dateDotted, weekStart, clock;
     QMap<QString, QString> projectColors;     // [projects] name -> palette slot ("blue")
     QString snapshotPath;                     // [snapshot] path, ~ expanded; empty = default
+    static constexpr int maxLeadMinutes = 1440;
+    int reminderLeadMinutes = 0;              // [reminders] lead_minutes
+    int reminderMorningHour = 8;              // [reminders] morning; -1 = off
 
     // What an unset engine.default and engine.local.api stand for.
     static QString defaultEngine();
@@ -110,8 +117,8 @@ QString validate(const ConfigKey &key, const QString &value);
 bool isModelName(const QString &value);
 // C0 and C1 controls, DEL, U+2028 and U+2029: anything a reader may break a line at.
 bool hasControlCharacter(const QString &text);
-// Whether an agent (MCP) may set the key: language, dates.*, projects.*, the
-// model names, timeout, default engine and compare. Not what runs
+// Whether an agent (MCP) may set the key: language, dates.*, projects.*,
+// reminders.*, the model names, timeout, default engine and compare. Not what runs
 // (engine.command), where text goes (engine.local.endpoint/api) or where a
 // file is written (snapshot.path).
 bool agentMaySet(const ConfigKey &key);

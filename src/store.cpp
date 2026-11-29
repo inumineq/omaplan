@@ -12,7 +12,7 @@
 #include <QUuid>
 #include <QVariant>
 
-static const int kSchemaVersion = 5;
+static const int kSchemaVersion = 6;
 
 // The database lives under the user's data directory; OMAPLAN_DB overrides the
 // whole path so tests and one-off CLI runs can use a temporary file.
@@ -230,6 +230,21 @@ bool Store::migrateLocked(QSqlQuery &query, QString *error) {
             // approved AI proposal), so undo/redo handle them together.
             if (!addColumn(QStringLiteral("changes"), QStringLiteral("batch"), QStringLiteral("TEXT")))
                 return false;
+        } else if (version == 5) {
+            // Version 6: notified holds the reminders `omaplan due --notify`
+            // has sent, one row per task, kind and moment, so a second run
+            // is silent and a task moved to a new time is reminded again.
+            if (!query.exec(QStringLiteral(
+                    "CREATE TABLE IF NOT EXISTS notified ("
+                    "  task_id TEXT NOT NULL,"
+                    "  kind TEXT NOT NULL,"
+                    "  moment TEXT NOT NULL,"
+                    "  at TEXT NOT NULL,"
+                    "  PRIMARY KEY (task_id, kind, moment)"
+                    ")"))) {
+                if (error) *error = query.lastError().text();
+                return false;
+            }
         } else {
             if (error) *error = QStringLiteral("unknown schema version %1").arg(version);
             return false;
@@ -617,6 +632,42 @@ QList<Task> Store::tasks(QString *error) const {
     while (query.next())
         result.append(rowToTask(query));
     return result;
+}
+
+QSet<QString> Store::notifiedReminders(QString *error) const {
+    QSet<QString> keys;
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT task_id, kind, moment FROM notified"))) {
+        if (error) *error = query.lastError().text();
+        return keys;
+    }
+    while (query.next())
+        keys.insert(reminderKey(query.value(0).toString(), query.value(1).toString(), query.value(2).toString()));
+    return keys;
+}
+
+// Outside the change log and without committed(): a sent reminder is no
+// change to the plan, so it is not undone and does not rewrite plan.json.
+bool Store::markNotified(const QString &taskId, const QString &kind, const QString &moment, QString *error) {
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("INSERT OR IGNORE INTO notified (task_id, kind, moment, at) VALUES (?,?,?,?)"));
+    query.addBindValue(taskId);
+    query.addBindValue(kind);
+    query.addBindValue(moment);
+    query.addBindValue(isoNow());
+    if (!query.exec()) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    // A moment two days back can never be due again; keep the table small.
+    query.prepare(QStringLiteral("DELETE FROM notified WHERE at < ?"));
+    query.addBindValue(QDateTime::currentDateTime().addDays(-2).toString(Qt::ISODateWithMs));
+    query.exec();
+    return true;
+}
+
+QString Store::reminderKey(const QString &taskId, const QString &kind, const QString &moment) {
+    return taskId + QLatin1Char('|') + kind + QLatin1Char('|') + moment;
 }
 
 QString Store::addCapture(const QString &rawText, const QString &annotatedText, const QString &engine,

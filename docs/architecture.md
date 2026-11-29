@@ -18,6 +18,8 @@ step while the recipe is not yet in omarchy-pkgs (see ADR 0006). This document o
 | `config.{h,cpp}` | `~/.config/omaplan/config.toml`, parsed by hand (no TOML dependency); old Danish section names as aliases. `ConfigKeys` lists every setting with its allowed values; `ConfigFile` changes one line in place, keeping comments and unknown keys |
 | `actions_config.cpp` | the settings as actions: `configList/Get/Set`, `engines` (is each tool installed, which model), and the panel's Test (`guiTestEngine`, one short request per engine) |
 | `actions_doctor.cpp` | `omaplan doctor` and the MCP tool `doctor`: a table of read-only checks (name, check, how to fix), run in order; the database is opened with `Store::openReadOnly`, so it is never created or migrated |
+| `reminders.{h,cpp}` | which reminders are due (`Reminders::due`, pure), the notification (busctl, resolved in `notifier()`, the body's markup escaped) and the systemd user units (systemctl, resolved in `systemctl()`) |
+| `actions_reminders.cpp` | `omaplan due [--notify]` and `omaplan reminders install\|uninstall\|status` as actions; sends, then records each reminder in the store |
 | `settings.{h,cpp}` | `config.toml` as the window sees it: watched (file and directory, debounced), exposed to QML (values, date convention, project colours), sets the process's `DateConvention`; opens the file in `$EDITOR` |
 | `task.{h,cpp}` | the value type `Task` and its validation; date/time as `QDate`/`QDateTime` in local time. Also `taskSpan`: the stretch of time a task covers in the timeline (start to start + duration, else to a later deadline, else the day or 30 minutes) and whether its deadline gets a mark after it |
 | `timeline.{h,cpp}` | `Timeline::layout`: where each timeline title goes (inside its bar when it fits, else after it, before it, after the deadline mark, else shortened) and which lane each task takes so nothing overlaps; used by `GanttView.qml` (through `GanttModel::pack`) and by `render.cpp`, and ported to `layoutTimeline` in `web/app.js` |
@@ -54,6 +56,10 @@ are required. A missing tool (e.g. `vibe` not installed) is shown in the window 
 - Raw inputs are stored (the table `captures`) with engine and model, so a proposal can be traced.
 - Undo through a change log in the database (the table `changes` with before/after and source gui/cli/mcp), so `undo`
   works across processes.
+- The reminders `omaplan due --notify` has sent (the table `notified`: task, kind, moment, schema version 6), kept
+  outside the change log: sending one is no change to the plan, so it is not undone and does not rewrite plan.json.
+  Old rows are pruned after two days. The systemd user timer that runs it (`omaplan reminders install`) lives in
+  `$XDG_CONFIG_HOME/systemd/user`; nothing in the window polls the clock.
 - The GUI notices changes from other processes by watching the database, its `-wal` file and their folder, and once
   more when the window becomes active; it then compares `PRAGMA data_version` and reloads the model. Nothing polls.
 

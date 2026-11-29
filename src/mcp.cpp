@@ -133,7 +133,7 @@ QJsonObject McpServer::toolList() {
           << tool(QStringLiteral("config_set"),
                   QStringLiteral("Change one setting in config.toml (comments and other keys stay). Only when the user asked "
                                  "for it. An empty value removes the key, so the default applies. Allowed: language, "
-                                 "dates.*, projects.*, engine.vibe.model, engine.claude.model, engine.local.model, "
+                                 "dates.*, projects.*, reminders.*, engine.vibe.model, engine.claude.model, engine.local.model, "
                                  "engine.timeout, engine.default and engine.compare. Not engine.command, "
                                  "engine.local.endpoint, engine.local.api or snapshot.path (what runs and where data "
                                  "goes): the user sets those with `omaplan config set` or the settings panel. The command "
@@ -145,9 +145,11 @@ QJsonObject McpServer::toolList() {
                   {}, {}, true)
           << tool(QStringLiteral("doctor"),
                   QStringLiteral("Read-only health checks: the database (integrity, schema, WAL, undo history, tasks), "
-                                 "config.toml, plan.json, the AI engine's tool and the agent skill. \"ok\" is false when a "
-                                 "check found a problem; each check has a detail and a fix to tell the user. Changes "
-                                 "nothing and runs no engine."),
+                                 "config.toml, plan.json, the AI engine's tool, the agent skill and the reminders. "
+                                 "\"ok\" is false when a check found a problem; each check has a detail and a fix to tell "
+                                 "the user. The \"reminders\" check says whether Omaplan notifies at all: when it is "
+                                 "off, a task the user wants to be reminded of is only in the plan, and only the user "
+                                 "turns reminders on (omaplan reminders install). Changes nothing and runs no engine."),
                   {}, {}, true);
     return {{QStringLiteral("tools"), tools}};
 }

@@ -129,7 +129,9 @@ ActionResult Actions::configSet(const QString &name, const QString &rawValue, Ca
         return {false, invalid, {}, {}};
     if (key.section == QLatin1String("projects"))
         value = ConfigKeys::paletteSlot(value); // color4 -> blue; "" stays ""
-    if (key.name == QLatin1String("engine.timeout") && !value.isEmpty())
+    if ((key.name == QLatin1String("engine.timeout") || key.name == QLatin1String("reminders.lead_minutes")
+         || (key.name == QLatin1String("reminders.morning") && value != QLatin1String("off")))
+        && !value.isEmpty())
         value = QString::number(value.toInt()); // 090 -> 90: a TOML integer has no leading zeros
     if (key.name == QLatin1String("engine.compare")) {
         const QStringList ids = value.split(QLatin1Char(','), Qt::SkipEmptyParts);

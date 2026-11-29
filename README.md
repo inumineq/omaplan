@@ -119,10 +119,47 @@ exits 0 when every check passes, and 1 with each problem and how to fix it on st
 | `snapshot.fresh` | `plan.json` is not older than the latest change |
 | `engine` | the configured engine's tool is on PATH (it is never started) |
 | `skill` | an installed agent skill is the bundled version |
+| `reminders` | whether reminders are on, and if so that the timer is enabled, running and points at an existing binary |
+| `notifier` | with reminders on, that `busctl` (which sends the notifications) is on PATH |
 
 Global options: `--db <path>` uses another database, `--lang da|en` picks the interface language (see
 [Language](#language)). The Danish flags of 0.1 (`--titel`, `--frist`, `--ja`, ...) still work as hidden
 aliases for backward compatibility.
+
+## Reminders
+
+Omaplan notifies only once you turn reminders on:
+
+```sh
+omaplan reminders install     # a systemd user timer that runs `omaplan due --notify` every minute
+omaplan reminders status      # on or off, and whether the timer runs (--json too)
+omaplan reminders uninstall   # disables the timer and removes the two files install wrote
+omaplan due --json            # what is due right now, without notifying
+```
+
+`install` writes `omaplan-reminders.service` and `omaplan-reminders.timer` to `~/.config/systemd/user/`
+(`$XDG_CONFIG_HOME`), runs the binary you installed from (with `--db` when you use another database), and enables
+the timer. Nothing turns reminders on by itself, and `omaplan doctor` reports whether they are on. Nothing polls
+inside the window: the timer reacts to the clock, and `Persistent=true` catches up after a suspend.
+
+`omaplan due --notify` sends one desktop notification per open task whose reminder is due, the way Omarchy sends
+its own (a D-Bus `Notify` call through `busctl`, app name Omaplan):
+
+- a task with a start time: from `reminders.lead_minutes` before the start (default 0, at the start time) until an
+  hour after it;
+- a task dated today without a time, and a task whose deadline is today: from `reminders.morning` (default 8, the
+  hour; `off` turns these off), or by the deadline's own time when that is earlier.
+
+Each reminder is sent once: the database records it after sending, so the next run is silent (a crash in between
+can send one twice, never none). Moving a task to a new start time re-arms its reminder; marking it done ends it.
+A failed send is tried again on the next run. The title is the notification's summary, which notification daemons
+show as plain text; the body (the time and the project) has its markup escaped.
+
+```toml
+[reminders]
+lead_minutes = 10          # notify ten minutes before a start time (0-1440)
+morning = 8                # hour for tasks without a time and today's deadlines; "off" for none
+```
 
 ## Live
 
@@ -133,8 +170,10 @@ about the source ("Changed from the command line"). Concurrent writes are safe (
 
 `omaplan mcp` is an MCP server over stdio (JSON-RPC 2.0) with the same actions as the command line as tools:
 `list`, `show`, `new`, `edit`, `move`, `done`, `undone`, `rm`, `undo`, `redo`, `projects`, `summary`, `propose`,
-`approve` and `add`, plus `config_list`, `config_get`, `config_set` and `engines` for the settings, and `doctor`. An agent may
-set the language, `dates.*`, `projects.*`, the model names, the timeout, the default engine and compare, but not
+`approve` and `add`, plus `config_list`, `config_get`, `config_set` and `engines` for the settings, and `doctor`
+(whose `reminders` check tells an agent whether Omaplan notifies at all). There is no tool that installs reminders:
+that is the user's own step. An agent may
+set the language, `dates.*`, `projects.*`, `reminders.*`, the model names, the timeout, the default engine and compare, but not
 what runs or where data goes (`engine.command`, `engine.local.endpoint`, `engine.local.api`, `snapshot.path`);
 those take `omaplan config set` or the settings panel. It can pick the `command` engine only once you have set its
 command line yourself. The arguments are named like the CLI flags (`title`, `start`, `duration`, `deadline`,

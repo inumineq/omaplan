@@ -68,6 +68,16 @@ public:
     // problem with its fix. Opens its own read-only connection to the
     // database, so the store need not be open.
     ActionResult doctor();
+    // The open tasks whose reminder is due at `now` (invalid = the current
+    // time; actions_reminders.cpp). With notify, each one not yet sent goes
+    // to the desktop and is recorded, so the next run is silent; ok is false
+    // when a send failed, which the next run tries again.
+    ActionResult due(bool notify, const QDateTime &now = {});
+    // The systemd user timer that runs `due --notify` every minute: install
+    // is only ever the user's explicit act (no MCP tool runs it).
+    ActionResult remindersInstall();
+    ActionResult remindersUninstall();
+    static ActionResult remindersStatus();
 
     // Pure date parsing, no I/O: ISO dates and datetimes plus Danish/English
     // expressions ("i morgen", "fredag 12", "tomorrow", "next monday", with an
