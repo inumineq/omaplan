@@ -820,6 +820,47 @@ private slots:
         pump();
     }
 
+    // Every proposed task can be reached from the keyboard: Ctrl+N types
+    // into the new task's title, and Tab walks every field of every task,
+    // each scrolled into view, also those far below the first.
+    void proposalFieldsAreReachableAndShown() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QVERIFY(proposal);
+        QVariantList proposed;
+        for (int i = 1; i <= 10; ++i)
+            proposed << QVariantMap{{QStringLiteral("title"), QStringLiteral("Task %1").arg(i)}};
+        const QVariantMap answer{{QStringLiteral("tasks"), proposed}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, QStringLiteral("ten things")),
+                                  Q_ARG(QVariant, answer), Q_ARG(QVariant, QString()));
+        pump();
+        QQuickItem *flick = item(QStringLiteral("proposalTasks:0"));
+        QVERIFY(flick);
+        const auto shown = [&] {
+            QQuickItem *focus = m_window->activeFocusItem();
+            if (!focus || !flick->isAncestorOf(focus) || !focus->inherits("QQuickTextInput"))
+                return false;
+            const QRectF r = focus->mapRectToItem(flick, focus->boundingRect());
+            return r.top() >= 0 && r.bottom() <= flick->height();
+        };
+
+        key(Qt::Key_N, Qt::ControlModifier);
+        QVERIFY2(shown(), "Ctrl+N: the new task's title has no focus, or is out of view");
+        type(QStringLiteral("Eleventh"));
+        const QVariantList tasks = proposal->property("columns").toList().first().toMap().value("tasks").toList();
+        QCOMPARE(tasks.size(), 11);
+        QCOMPARE(tasks.last().toMap().value("title").toString(), QStringLiteral("Eleventh"));
+
+        // Every field a task has: around the whole proposal and back to the start.
+        for (int i = 0; i < 11 * 6 + 3; ++i) {
+            QTest::keyClick(m_window, Qt::Key_Tab);
+            pump(40);
+            QVERIFY2(shown(), qPrintable(QStringLiteral("Tab %1: the focus is out of view").arg(i + 1)));
+        }
+        // Nothing left to lose: the test closes it without the question.
+        QMetaObject::invokeMethod(proposal, "close");
+        pump();
+    }
+
     // A proposal's task cards follow tasks added and removed in place.
     void proposalCardsFollowEdits() {
         QQuickItem *view = findType(m_window->contentItem(), "ProposalView");

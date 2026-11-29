@@ -91,35 +91,67 @@ Rectangle {
             }
         }
 
-        // The tasks, editable.
-        ListView {
+        // The tasks, editable. A proposal is at most a few tasks, so every
+        // card exists at once (a ListView builds only those in view, and Tab
+        // or Ctrl+N would reach for fields that are not there); the field
+        // with the focus is scrolled into view.
+        Flickable {
             id: tasks
+            objectName: "proposalTasks:" + column.col
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: column.info.state === "ready"
             clip: true
-            spacing: 8
+            contentHeight: taskColumn.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            model: column.info.tasks.slice()
-            delegate: ProposalTask {
-                required property int index
-                required property var modelData
-                width: tasks.width - 8
-                view: column.view
-                col: column.col
-                taskIndex: index
-                task: modelData
+
+            function reveal(item) {
+                let inside = item
+                while (inside && inside !== taskColumn)
+                    inside = inside.parent
+                if (!inside)
+                    return
+                const r = item.mapToItem(taskColumn, 0, 0, item.width, item.height)
+                const margin = 8
+                if (r.y - margin < contentY)
+                    contentY = Math.max(0, r.y - margin)
+                else if (r.y + r.height + margin > contentY + height)
+                    contentY = Math.min(Math.max(0, contentHeight - height), r.y + r.height + margin - height)
             }
-            footer: Item {
-                width: tasks.width
-                height: 44
-                HeaderButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("+ Add task")
-                    keyHint: "Ctrl+N"
-                    keyInline: true
-                    onClicked: column.view.addTask(column.col)
+            Connections {
+                target: tasks.Window.window
+                function onActiveFocusItemChanged() { tasks.reveal(tasks.Window.activeFocusItem) }
+            }
+            // A new card gets the focus before the column has laid it out.
+            onContentHeightChanged: Qt.callLater(reveal, Window.activeFocusItem)
+
+            ColumnLayout {
+                id: taskColumn
+                width: tasks.width - 8
+                spacing: 8
+                Repeater {
+                    model: column.info.tasks.slice()
+                    delegate: ProposalTask {
+                        required property int index
+                        required property var modelData
+                        Layout.fillWidth: true
+                        view: column.view
+                        col: column.col
+                        taskIndex: index
+                        task: modelData
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.round(44 * theme.textScale)
+                    HeaderButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("+ Add task")
+                        keyHint: "Ctrl+N"
+                        keyInline: true
+                        onClicked: column.view.addTask(column.col)
+                    }
                 }
             }
         }
