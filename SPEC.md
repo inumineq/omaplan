@@ -35,7 +35,10 @@ can do.
 ## Views (keys 1–4)
 
 1. **Overview** (start): agenda for today and the next 7 days, overdue first.
-2. **Calendar**: week and month (`w`/`m` switches). Tasks can be dragged to a new day/time.
+2. **Calendar**: week and month (`w`/`m` switches). Tasks can be dragged to a new day/time. Above the week, the open
+   tasks without a start or a deadline are listed (`u` shows or hides them); dragging one onto a day gives it that
+   date, onto a time in the grid a start at that time. From the keyboard, `j`/`k` reach them and `Shift`+arrows put
+   one on today (or the first day shown).
 3. **List**: all tasks with checkboxes; group by date or project; filter by project and status.
 4. **Timeline**: a Gantt chart over one day to two weeks (`+`/`-` zooms, `h`/`l` pages). Each task is a bar over
    the time it covers: its start plus its duration, or from its start to a deadline on a later day, so a task over

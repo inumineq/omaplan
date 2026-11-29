@@ -120,12 +120,14 @@ ApplicationWindow {
             notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(t.title))
     }
     // Shift+arrows: a day left/right, or a quarter hour up/down for a task
-    // with a time. An unscheduled task lands on today.
+    // with a time. An unscheduled task lands on today, or in the calendar on
+    // the first day shown when today is not.
     function nudge(days, minutes) {
         const t = selectedTask()
         if (!t)
             return
-        const base = t.start !== "" ? Fmt.fromIso(t.start) : Fmt.startOfDay(new Date())
+        const landing = currentView === 1 ? calendarView.landingDay() : Fmt.startOfDay(new Date())
+        const base = t.start !== "" ? Fmt.fromIso(t.start) : landing
         let hasTime = t.start_has_time
         if (minutes !== 0 && !hasTime) {
             base.setHours(9, 0)
@@ -180,6 +182,8 @@ ApplicationWindow {
     Shortcut { sequence: "t"; enabled: !win.modal && win.currentViewItem.canPage; onActivated: win.currentViewItem.goToday() }
     Shortcut { sequence: "w"; enabled: !win.modal && win.currentView === 1; onActivated: win.calendarMode = "week" }
     Shortcut { sequence: "m"; enabled: !win.modal && win.currentView === 1; onActivated: win.calendarMode = "month" }
+    Shortcut { sequence: "u"; enabled: !win.modal && win.currentView === 1 && win.calendarMode === "week"
+        onActivated: calendarView.toggleUndated() }
     Shortcut { sequence: "g"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleGrouping() }
     Shortcut { sequence: "f"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleProjectFilter() }
     Shortcut { sequence: "s"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleStatusFilter() }

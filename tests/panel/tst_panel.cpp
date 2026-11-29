@@ -569,6 +569,131 @@ private slots:
         pump(100);
     }
 
+    // The open tasks without a date wait above the week: dragged onto a time
+    // (refused in the daylight saving gap, as every drop is) or a day, or
+    // picked with j/k and put on the week shown with Shift+arrows, they are
+    // scheduled, and Ctrl+Z makes them undated again. u hides them, and j/k
+    // skip them then. Many of them scroll in two rows; none take no room.
+    void undatedTasksAreScheduledFromTheWeek() {
+        const QByteArray oldTz = qgetenv("TZ");
+        qputenv("TZ", "Europe/Copenhagen");
+        tzset();
+        const QDate gapDay(2027, 3, 28); // a Sunday; 02:00-03:00 does not exist
+        const QDate monday = gapDay.addDays(-6);
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QVERIFY(calendar);
+        Task t;
+        t.title = QStringLiteral("Sort the photo archive");
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(gapDay, QTime(0, 0)));
+        pump(300);
+        const auto start = [&] { return m_actions->show(id).payload.value("task").toObject().value("start").toString(); };
+        QQuickItem *grid = item(QStringLiteral("weekGrid"));
+        QQuickItem *strip = item(QStringLiteral("undatedFlick"));
+        QVERIFY(grid && strip);
+        QQuickItem *gridFlick = grid->parentItem()->parentItem();
+        QVERIFY(gridFlick && gridFlick->inherits("QQuickFlickable"));
+        // Drags the task's chip in the strip to the middle of `target`, or
+        // to a point in the grid, with the grid scrolled to the top.
+        const auto dragTo = [&](QQuickItem *target, const QPointF &inGrid) {
+            QPointer<QQuickItem> chip;
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(strip, t.title)) && chip->width() > 0, 3000);
+            gridFlick->setProperty("contentY", 0);
+            pump(50);
+            const QPoint from = chip->mapToScene(QPointF(4, 4)).toPoint();
+            const QPoint to = target ? target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint()
+                                     : grid->mapToScene(inGrid + QPointF(0, 4)).toPoint();
+            QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 8; ++step) {
+                QTest::mouseMove(m_window, from + (to - from) * step / 8);
+                pump(20);
+            }
+            QTest::mouseRelease(m_window, Qt::LeftButton, {}, to);
+            pump(300);
+        };
+        const qreal gutter = calendar->property("gutter").toReal();
+        const qreal weekCol = calendar->property("weekCol").toReal();
+        const qreal hourHeight = calendar->property("hourHeight").toReal();
+        const auto at = [&](int day, int minutes) {
+            return QPointF(gutter + (day + 0.5) * weekCol, minutes / 60.0 * hourHeight);
+        };
+
+        dragTo(nullptr, at(6, 150)); // Sunday 02:30
+        QCOMPARE(start(), QString());
+        QVERIFY2(hasText(m_window->contentItem(),
+                         QRegularExpression(QStringLiteral("^02:30 does not exist on 2027-03-28 \\(daylight saving time\\)"))),
+                 "no error for the drop into the gap");
+        dragTo(nullptr, at(2, 9 * 60)); // Wednesday 09:00
+        QCOMPARE(start(), QStringLiteral("2027-03-24T09:00"));
+        QVERIFY(!textItem(strip, t.title));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+        // Onto a day's header: the day, without a time.
+        QQuickItem *tuesday = item(QStringLiteral("weekLoad:2027-03-23"));
+        QVERIFY(tuesday);
+        dragTo(tuesday, {});
+        QCOMPARE(start(), QStringLiteral("2027-03-23"));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+
+        // From the keyboard: j reaches it in the strip, Shift+→ puts it on
+        // the week's first day (today is not in it), Shift+↓ at 09:00.
+        const auto selectIt = [&] {
+            root->setProperty("selectedId", QString());
+            for (int i = 0; i < 30 && root->property("selectedId").toString() != id; ++i)
+                key(Qt::Key_J);
+            return root->property("selectedId").toString() == id;
+        };
+        QVERIFY(selectIt());
+        key(Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(start(), monday.toString(Qt::ISODate));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+        QVERIFY(selectIt());
+        key(Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(start(), monday.toString(Qt::ISODate) + QStringLiteral("T09:00"));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+
+        // u hides the strip, and j/k no longer stop on it.
+        key(Qt::Key_U);
+        QVERIFY(!strip->isVisible());
+        QVERIFY(!selectIt());
+        key(Qt::Key_U);
+        QVERIFY(strip->isVisible());
+
+        // Many: two rows that scroll, and the week keeps its room.
+        QStringList many;
+        for (int i = 0; i < 40; ++i) {
+            Task more;
+            more.title = QStringLiteral("Undated task %1").arg(i + 1);
+            many << m_actions->create(more, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        }
+        pump(200);
+        const qreal chipHeight = calendar->property("stripChipHeight").toReal();
+        QVERIFY2(strip->height() <= 2 * chipHeight + 4 + 0.5, qPrintable(QString::number(strip->height())));
+        QVERIFY(strip->property("contentHeight").toReal() > strip->height());
+        QVERIFY2(gridFlick->height() >= 8 * hourHeight, qPrintable(QString::number(gridFlick->height())));
+        // None: no strip at all.
+        for (const QString &other : std::as_const(many))
+            QVERIFY(m_actions->remove(other, QStringLiteral("cli")).ok);
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        pump(200);
+        QVERIFY(!item(QStringLiteral("undatedStrip"))->isVisible());
+
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        if (oldTz.isNull())
+            qunsetenv("TZ");
+        else
+            qputenv("TZ", oldTz);
+        tzset();
+        pump(100);
+    }
+
     // The week opens at 07:00 with that hour's label whole, not cut by the
     // top of the grid, also at a larger text size.
     void weekShowsTheFirstHourLabelWhole() {

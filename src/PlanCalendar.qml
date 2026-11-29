@@ -8,7 +8,8 @@ import Omaplan as Plan // qmllint disable import
 // Calendar: week (w) as a time grid and month (m) as cells. Tasks are dragged
 // to a new day; in the week also to a new time (a quarter hour at a time) or up
 // into the all-day row. h/l or the arrows page, t goes to today. Double-click
-// on an empty spot creates a task there.
+// on an empty spot creates a task there. Above the week, the open tasks with
+// no date at all (u shows or hides them) can be dragged onto a day or a time.
 Item {
     id: cal
     property string mode: "week"
@@ -26,7 +27,33 @@ Item {
         anchorDate = mode === "week" ? Fmt.addDays(anchorDate, 7 * step) : Fmt.addMonths(anchorDate, step)
     }
     function goToday() { anchorDate = Fmt.startOfDay(new Date()) }
-    function taskIds() { return rangeModel.ids() }
+    // The undated tasks come first: the strip is above the week.
+    function taskIds() {
+        return (undatedListed ? undated.map(t => t.taskId) : []).concat(rangeModel.ids())
+    }
+    // Where an undated task lands when moved from the keyboard: today, or
+    // the first day of the week or month shown when today is not in it.
+    function landingDay() {
+        const first = mode === "week" ? weekStart : monthStart
+        const last = mode === "week" ? Fmt.addDays(weekStart, 6) : new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0)
+        return today >= first && today <= last ? today : first
+    }
+
+    // The open tasks with neither a start nor a deadline (the overview's
+    // "No date"), listed above the week; shown or hidden with u, for as long
+    // as the window is open.
+    Plan.OverviewModel { // qmllint disable import
+        id: agendaModel
+        sourceModel: planModel
+    }
+    readonly property var undated: { void agendaModel.revision; return agendaModel.rows().filter(t => t.agendaSection === "none") }
+    property bool undatedShown: true
+    readonly property bool undatedListed: mode === "week" && undatedShown && undated.length > 0
+    function toggleUndated() {
+        undatedShown = !undatedShown
+        if (!undatedShown && undated.some(t => t.taskId === win.selectedId))
+            win.selectedId = ""
+    }
 
     Plan.CalendarModel { // qmllint disable import
         id: rangeModel
@@ -83,6 +110,9 @@ Item {
     }
     function drop(task, pointInCal, grabOffset) {
         if (mode === "week") {
+            // Above the day headers (the undated strip, the toolbar) is no day.
+            if (cal.mapToItem(weekHeader, pointInCal.x, pointInCal.y).y < 0)
+                return
             const inGrid = cal.mapToItem(gridContent, pointInCal.x, pointInCal.y)
             const inAllDay = cal.mapToItem(allDayArea, pointInCal.x, pointInCal.y)
             const col = Math.floor((inGrid.x - gutter) / weekCol)
@@ -172,6 +202,8 @@ Item {
         border.color: selected ? theme.accent : done ? theme.border : "transparent"
         opacity: drag.dragging ? 0.35 : 1
         Rectangle {
+            // On the side the title starts from, also right to left.
+            x: chip.LayoutMirroring.enabled ? chip.width - width : 0
             width: 3
             height: parent.height
             radius: 1
@@ -183,6 +215,8 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 7
             anchors.rightMargin: 4
+            // From the bar's side, also right to left.
+            horizontalAlignment: Text.AlignLeft
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: cal.chipText(chip.task)
@@ -220,14 +254,89 @@ Item {
             HeaderButton { text: qsTr("Month"); keyHint: "m"; active: cal.mode === "month"; onClicked: win.calendarMode = "month" }
         }
 
-        // ---- Week: day headers, all-day row, hour grid --------------------
+        // ---- Week: undated tasks, day headers, all-day row, hour grid -----
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: cal.mode === "week"
             spacing: 0
 
+            // The undated tasks, to drag onto a day or a time; at most two
+            // rows of them, scrolling, so the week keeps its room. Nothing
+            // at all when every task has a date.
+            ColumnLayout {
+                objectName: "undatedStrip"
+                Layout.fillWidth: true
+                Layout.bottomMargin: 8
+                visible: cal.mode === "week" && cal.undated.length > 0
+                spacing: 4
+
+                AbstractButton {
+                    id: undatedToggle
+                    focusPolicy: Qt.NoFocus
+                    onClicked: cal.toggleUndated()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: (cal.undatedShown ? qsTr("Hide the tasks without a date") : qsTr("Show the tasks without a date")) + " (u)"
+                    contentItem: Text {
+                        textFormat: Text.PlainText
+                        font.family: theme.fontFamily
+                        // ▾ open; closed, it points the way the text runs.
+                        text: (cal.undatedShown ? "▾ " : undatedToggle.LayoutMirroring.enabled ? "◂ " : "▸ ")
+                              + qsTr("No date") + "  " + cal.undated.length
+                        color: undatedToggle.hovered ? theme.foreground : theme.muted
+                        font.pixelSize: Math.round(12 * theme.textScale)
+                    }
+                    background: null
+                }
+                Flickable {
+                    id: undatedFlick
+                    objectName: "undatedFlick"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(undatedFlow.implicitHeight, 2 * cal.stripChipHeight + undatedFlow.spacing)
+                    visible: cal.undatedShown
+                    clip: true
+                    contentHeight: undatedFlow.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    // Always there while some tasks are out of view, so the
+                    // strip says it has more.
+                    ScrollBar.vertical: ScrollBar {
+                        policy: undatedFlick.contentHeight > undatedFlick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                    }
+                    // A task picked with j/k scrolls into view.
+                    function reveal(chip) {
+                        const y = chip.mapToItem(undatedFlow, 0, 0).y
+                        if (y < contentY)
+                            contentY = y
+                        else if (y + chip.height > contentY + height)
+                            contentY = y + chip.height - height
+                    }
+                    Flow {
+                        id: undatedFlow
+                        width: undatedFlick.width - 12 // room for the scroll bar
+                        spacing: 4
+                        Repeater {
+                            model: cal.undated
+                            delegate: Chip {
+                                id: undatedChip
+                                required property var modelData
+                                task: modelData
+                                width: Math.min(undatedFlow.width, 260, Math.ceil(stripMetrics.advanceWidth(modelData.title)) + 18)
+                                height: cal.stripChipHeight
+                                onSelectedChanged: if (selected) undatedFlick.reveal(undatedChip)
+                            }
+                        }
+                    }
+                }
+            }
+            FontMetrics {
+                id: stripMetrics
+                font.family: theme.fontFamily
+                font.pixelSize: Math.round(11 * theme.textScale) // as the chips
+            }
+
             Row {
+                id: weekHeader
                 Layout.fillWidth: true
                 // The grid below places days by x, left to right in every
                 // language, so the headers above it must not mirror.
@@ -367,6 +476,7 @@ Item {
 
                 Item {
                     id: gridContent
+                    objectName: "weekGrid"
                     width: flick.width
                     height: 24 * cal.hourHeight
 
@@ -601,6 +711,7 @@ Item {
     }
 
     // Geometry.
+    readonly property int stripChipHeight: Math.max(20, Math.ceil(stripMetrics.height) + 4)
     readonly property int gutter: 52
     readonly property real weekCol: (width - 28 - gutter) / 7
     readonly property int hourHeight: 46
