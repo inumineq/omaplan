@@ -453,6 +453,20 @@ bool Store::deleteTask(const QString &id, QString *error) {
     return false;
 }
 
+// A task as the change log keeps it: Task::toJson with full-precision times,
+// so undo restores seconds and milliseconds (toJson keeps minutes, as the
+// export schema says). Rows from older builds, minutes only, still parse.
+static QString changeJson(const Task &task) {
+    QJsonObject json = task.toJson();
+    if (task.start.isValid() && task.startHasTime)
+        json["start"] = task.start.toString(Qt::ISODateWithMs);
+    if (task.deadline.isValid() && task.deadlineHasTime)
+        json["deadline"] = task.deadline.toString(Qt::ISODateWithMs);
+    json["created"] = isoOf(task.created);
+    json["modified"] = isoOf(task.modified);
+    return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+}
+
 qlonglong Store::logChange(const QString &source, const QString &kind, const QString &taskId,
                            const Task *before, const Task *after, qlonglong undoOf, QString *error) {
     QSqlQuery query(m_db);
@@ -463,10 +477,8 @@ qlonglong Store::logChange(const QString &source, const QString &kind, const QSt
     query.addBindValue(source);
     query.addBindValue(kind);
     query.addBindValue(taskId);
-    query.addBindValue(before ? QString::fromUtf8(QJsonDocument(before->toJson()).toJson(QJsonDocument::Compact))
-                               : QString());
-    query.addBindValue(after ? QString::fromUtf8(QJsonDocument(after->toJson()).toJson(QJsonDocument::Compact))
-                              : QString());
+    query.addBindValue(before ? changeJson(*before) : QString());
+    query.addBindValue(after ? changeJson(*after) : QString());
     query.addBindValue(undoOf > 0 ? QVariant(undoOf) : QVariant());
     query.addBindValue(m_batch.isEmpty() ? QVariant() : QVariant(m_batch));
     if (!query.exec()) {

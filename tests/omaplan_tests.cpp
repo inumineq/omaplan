@@ -2306,6 +2306,49 @@ private slots:
         QCOMPARE(actions.show(id).payload["task"].toObject()["title"].toString(), QStringLiteral("Titel"));
     }
 
+    // Undo restores the times exactly, seconds included; the change log of
+    // older builds (minutes only) still reads.
+    void undoKeepsSecondsOfStartAndCreated()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath("test.db"));
+        QString error;
+        QVERIFY(store.open(&error));
+        Actions actions(&store);
+        Task task;
+        task.title = QStringLiteral("Blog");
+        task.start = QDateTime(QDate(2026, 12, 1), QTime(10, 15, 30));
+        task.startHasTime = true;
+        task.created = QDateTime(QDate(2026, 11, 20), QTime(8, 1, 2, 345));
+        const QString id = store.createTask(task, QStringLiteral("cli"), &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QVERIFY(actions.setDone(id, true, QStringLiteral("cli")).ok);
+        QVERIFY(actions.undo(QStringLiteral("cli")).ok);
+        Task restored;
+        QVERIFY(store.task(id, &restored));
+        QCOMPARE(restored.start, task.start);
+        QVERIFY(actions.remove(id, QStringLiteral("cli")).ok);
+        QVERIFY(actions.undo(QStringLiteral("cli")).ok);
+        QVERIFY(store.task(id, &restored));
+        QCOMPARE(restored.start, task.start);
+        QCOMPARE(restored.created, task.created);
+
+        // A change logged by an older build, with minutes only.
+        QSqlQuery q(store.database());
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM changes")));
+        Task before = restored;
+        before.title = QStringLiteral("Old");
+        QVERIFY(store.logChange(QStringLiteral("cli"), QStringLiteral("update"), id, &before, &restored) > 0);
+        QJsonObject old = before.toJson(); // the minute-precision JSON of older builds
+        QVERIFY(q.prepare(QStringLiteral("UPDATE changes SET before_json=?")));
+        q.addBindValue(QString::fromUtf8(QJsonDocument(old).toJson(QJsonDocument::Compact)));
+        QVERIFY(q.exec());
+        QVERIFY(actions.undo(QStringLiteral("cli")).ok);
+        QVERIFY(store.task(id, &restored));
+        QCOMPARE(restored.title, QStringLiteral("Old"));
+        QCOMPARE(restored.start, QDateTime(QDate(2026, 12, 1), QTime(10, 15)));
+    }
+
     // History written under looser rules (a project longer than today's 100
     // characters) is still an update: undo restores it, never deletes.
     void undoKeepsATaskWhoseHistoryPredatesTodaysRules()
