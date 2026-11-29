@@ -28,11 +28,22 @@ Settings::Settings(UiLanguage *language, const QString &path, QObject *parent)
 }
 
 void Settings::watch() {
-    const QString dir = QFileInfo(m_path).absolutePath();
-    if (QFileInfo::exists(dir) && !m_watcher.directories().contains(dir))
-        m_watcher.addPath(dir);
-    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path))
-        m_watcher.addPath(m_path);
+    // Until the folder exists, its nearest existing ancestor is watched, so
+    // the first `config set` (which creates it) is seen; every reload
+    // re-arms, moving the watch down as folders appear.
+    QString dir = QFileInfo(m_path).absolutePath();
+    while (!QFileInfo::exists(dir) && dir != QFileInfo(dir).absolutePath())
+        dir = QFileInfo(dir).absolutePath();
+    QStringList wanted{dir};
+    if (QFileInfo::exists(m_path))
+        wanted << m_path;
+    const QStringList watched = m_watcher.files() + m_watcher.directories();
+    for (const QString &path : watched)
+        if (!wanted.contains(path))
+            m_watcher.removePath(path);
+    for (const QString &path : wanted)
+        if (!watched.contains(path))
+            m_watcher.addPath(path);
 }
 
 void Settings::reload() {

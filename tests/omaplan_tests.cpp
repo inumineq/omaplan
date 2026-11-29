@@ -3505,6 +3505,22 @@ private slots:
         QCOMPARE(language.language(), before);
     }
 
+    // A window opened before ~/.config/omaplan exists still sees the first
+    // `omaplan config set`, which creates the folder and the file.
+    void settingsSeeAConfigCreatedAfterTheWindowOpened()
+    {
+        ConventionGuard guard(DateConvention::forLanguage("en"));
+        QTemporaryDir dir;
+        const QString cfg = dir.filePath("config/omaplan/config.toml");
+        Settings settings(nullptr, cfg);
+        QVERIFY(settings.dayFirst());
+        qputenv("OMAPLAN_CONFIG", cfg.toLocal8Bit());
+        const ActionResult r = Actions::configSet("dates.order", "mdy");
+        qputenv("OMAPLAN_CONFIG", "");
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QTRY_VERIFY_WITH_TIMEOUT(!settings.dayFirst(), 3000);
+    }
+
     // L2: a settings change (a colour, the clock) reaches plan.json at once,
     // not only with the next change to the plan.
     void snapshotFollowsSettings()
