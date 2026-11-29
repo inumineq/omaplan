@@ -13,8 +13,8 @@ namespace {
 
 // Spoken clock times: "halv tre" = 14:30, "kvart i tre" = 14:45, "kvart over
 // tre" = 15:15, "quarter past four" = 16:15, "half past three" = 15:30. The
-// named hour is read as afternoon unless it is 12, the usual meaning when
-// planning a working day.
+// named hour is read within a working day: 7 to 11 is the morning ("halv ni"
+// = 08:30), 12 is noon, and 1 to 6 the afternoon ("kvart over fem" = 17:15).
 bool parseNumberWordTime(const QString &phrase, QTime *time) {
     static const QRegularExpression re(
         QStringLiteral("^(%1)\\s+(\\w+)$").arg(DateVocabulary::clockPhrasePattern()));
@@ -24,7 +24,7 @@ bool parseNumberWordTime(const QString &phrase, QTime *time) {
     const int hour = DateVocabulary::numberWord(m.captured(2));
     if (hour == 0)
         return false;
-    const int h = (hour == 12 ? 12 : hour + 12) % 24;
+    const int h = hour <= 6 ? hour + 12 : hour;
     const int minutes = h * 60 + DateVocabulary::clockPhraseOffset(m.captured(1));
     *time = QTime(0, 0).addSecs(((minutes + 24 * 60) % (24 * 60)) * 60);
     return time->isValid();

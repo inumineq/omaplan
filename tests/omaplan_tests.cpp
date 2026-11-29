@@ -1938,6 +1938,19 @@ private slots:
                  QStringLiteral("kvart over fire [16:15]"));
         QCOMPARE(annotateDates(QStringLiteral("kvart i tre"), today),
                  QStringLiteral("kvart i tre [14:45]"));
+        // A named hour of 7 to 11 is the morning, 1 to 6 the afternoon.
+        QCOMPARE(annotateDates(QStringLiteral("halv ni"), today),
+                 QStringLiteral("halv ni [08:30]"));
+        QCOMPARE(annotateDates(QStringLiteral("kvart over otte"), today),
+                 QStringLiteral("kvart over otte [08:15]"));
+        QCOMPARE(annotateDates(QStringLiteral("halv syv"), today),
+                 QStringLiteral("halv syv [06:30]"));
+        QCOMPARE(annotateDates(QStringLiteral("kvart over seks"), today),
+                 QStringLiteral("kvart over seks [18:15]"));
+        QCOMPARE(annotateDates(QStringLiteral("halv et"), today),
+                 QStringLiteral("halv et [12:30]"));
+        QCOMPARE(annotateDates(QStringLiteral("kvart i tolv"), today),
+                 QStringLiteral("kvart i tolv [11:45]"));
         // Bare numbers (durations) are not annotated.
         QCOMPARE(annotateDates(QStringLiteral("research 3 timer onsdag"), today),
                  QStringLiteral("research 3 timer onsdag [Wednesday 2026-11-25]"));
@@ -2141,6 +2154,10 @@ private slots:
                  QStringLiteral("meet half past three [15:30]"));
         QCOMPARE(annotateDates(QStringLiteral("quarter to five"), today),
                  QStringLiteral("quarter to five [16:45]"));
+        QCOMPARE(annotateDates(QStringLiteral("standup half past seven"), today),
+                 QStringLiteral("standup half past seven [07:30]"));
+        QCOMPARE(annotateDates(QStringLiteral("quarter past eleven"), today),
+                 QStringLiteral("quarter past eleven [11:15]"));
         QCOMPARE(annotateDates(QStringLiteral("write for 2 hours"), today),
                  QStringLiteral("write for 2 hours"));
     }
