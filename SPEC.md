@@ -19,7 +19,9 @@ From messy text to a plan you can see and move around.
 3. `Ctrl+Enter` sends the text to the chosen AI engine.
 4. **Proposal**: the AI's tasks are shown as an editable list before anything is stored. Fields the AI has guessed
    (e.g. "sometime next week") are clearly marked as guesses. You can correct, delete and add.
-   `Ctrl+Enter` approves, Esc discards.
+   `Ctrl+Enter` approves, Esc discards. A discarded proposal (or one left open when the window closed) is not lost:
+   `Alt+R` in the input reopens the newest proposal no task came from, from the answer stored with it, without asking
+   the engine again. A proposal whose text was approved never reopens, so no task is added twice.
 5. Approved tasks are in the plan and can be seen in every view.
 
 The first version only adds. "Replan my week" is the next version.
