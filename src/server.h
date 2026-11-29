@@ -15,9 +15,10 @@ class QTcpSocket;
 // `omaplan serve`: a small read-only HTTP server over QTcpServer (no extra
 // dependency). It reads plan.json on every request -- never the database --
 // and renders the page server-side (render.h) in the language of the
-// request's Accept-Language header, plus /plan.json, and /style.css, /app.js
-// and /i18n/<language>.json from the resources. GET and HEAD only; one
-// request per connection.
+// request's Accept-Language header, plus /plan.json, the plan as an
+// iCalendar feed at /plan.ics (ics.h), and /style.css, /app.js and
+// /i18n/<language>.json from the resources. GET and HEAD only; one request
+// per connection.
 class PlanServer : public QObject {
     Q_OBJECT
 public:

@@ -686,6 +686,48 @@ private slots:
             QVERIFY2(status(host) == 421, host.constData());
     }
 
+    // /plan.ics is the snapshot as a calendar feed, under the same rules as
+    // every other route: read from plan.json, never the database; GET/HEAD.
+    void serveCalendarFeed() {
+        QTemporaryDir dir;
+        const QString snapshot = dir.filePath(QStringLiteral("plan.json"));
+        PlanServer::Options options;
+        options.snapshotPath = snapshot;
+        options.port = 0;
+        options.themeDirectory = dir.filePath(QStringLiteral("no-theme"));
+        PlanServer server(options);
+        QVERIFY(server.listen());
+        const quint16 port = server.port();
+
+        HttpReply r = httpGet(port, "/plan.ics");
+        QCOMPARE(r.status, 404);
+        QCOMPARE(r.headers.value("content-type"), QByteArray("text/plain; charset=utf-8"));
+
+        QVERIFY(QFile::copy(repoFile(QStringLiteral("web/example/plan.json")), snapshot));
+        r = httpGet(port, "/plan.ics");
+        QCOMPARE(r.status, 200);
+        QCOMPARE(r.headers.value("content-type"), QByteArray("text/calendar; charset=utf-8"));
+        QCOMPARE(r.headers.value("cache-control"), QByteArray("no-cache"));
+        QCOMPARE(r.headers.value("x-content-type-options"), QByteArray("nosniff"));
+        QCOMPARE(r.headers.value("content-length").toInt(), r.body.size());
+        QCOMPARE(r.body, Ics::calendar(readJsonFile(snapshot)));
+        QVERIFY(r.body.startsWith("BEGIN:VCALENDAR\r\n"));
+        QVERIFY(r.body.count("BEGIN:VEVENT") > 3);
+
+        r = httpGet(port, "/plan.ics", "HEAD");
+        QCOMPARE(r.status, 200);
+        QCOMPARE(r.headers.value("content-type"), QByteArray("text/calendar; charset=utf-8"));
+        QVERIFY(r.body.isEmpty());
+        QCOMPARE(r.headers.value("content-length").toInt(), Ics::calendar(readJsonFile(snapshot)).size());
+        QCOMPARE(httpGet(port, "/plan.ics", "POST").status, 405);
+
+        QFile broken(snapshot);
+        QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        broken.write("{\"format\": \"something else\"}");
+        broken.close();
+        QCOMPARE(httpGet(port, "/plan.ics").status, 500);
+    }
+
     void serveOverLoopback() {
         QTemporaryDir dir;
         const QString snapshot = dir.filePath(QStringLiteral("plan.json"));
