@@ -24,6 +24,7 @@
 #include "cli.h"
 #include "config.h"
 #include "dateannotate.h"
+#include "ics.h"
 #include "datewords.h"
 #include "mcp.h"
 #include "planmodel.h"
@@ -501,6 +502,115 @@ private slots:
         QVERIFY(!Snapshot::build({}, QDateTime::currentDateTime(), {}, "en").contains("project_colors"));
         // The palette as CSS variables for serve.
         QVERIFY(Snapshot::themeStyle({{"bright_blue", "#7da6ff"}, {"blue", "javascript:"}}) == "--bright-blue:#7da6ff");
+    }
+
+    // The calendar feed's mapping (docs/export.md, "Calendar feed"), read
+    // through the unfolded content lines a calendar app sees.
+    void icsMapsTasksToEvents() {
+        const auto task = [](const QString &id, const QJsonValue &start, const QJsonObject &more = {}) {
+            QJsonObject o{{"id", id},          {"title", id},  {"priority", 2},
+                          {"status", "todo"},  {"start", start}, {"guessed", QJsonArray()},
+                          {"modified", "2026-11-23T13:57:00+01:00"}};
+            for (auto it = more.begin(); it != more.end(); ++it)
+                o[it.key()] = it.value();
+            return o;
+        };
+        const QJsonObject plan{
+            {"format", "omaplan-plan"},
+            {"timezone", "Europe/Copenhagen"},
+            {"exported", "2026-11-24T08:00:00+01:00"},
+            {"tasks",
+             QJsonArray{task("timed", "2026-11-27T12:00", {{"duration_min", 90}, {"project", "Client A"}, {"priority", 1}}),
+                        task("no-duration", "2026-11-27T09:15"),
+                        task("summer", "2026-07-01T09:00", {{"duration_min", 60}}),
+                        task("all-day", "2026-11-25", {{"duration_min", 120}}),
+                        task("deadline-only", QJsonValue(), {{"deadline", "2026-11-30T12:00"}, {"priority", 3}}),
+                        task("not-scheduled", QJsonValue()),
+                        task("finished", "2026-11-20", {{"status", "done"}, {"notes", "Sent"}, {"deadline", "2026-11-21"}})}}};
+        const QString feed = QString::fromUtf8(Ics::calendar(plan)).replace(QStringLiteral("\r\n "), QString());
+        const QStringList lines = feed.split(QStringLiteral("\r\n"));
+        QCOMPARE(lines.mid(0, 8), (QStringList{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Omaplan//Omaplan//EN",
+                                               "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Omaplan",
+                                               "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"}));
+        QCOMPARE(lines.last(), QString()); // the feed ends in CRLF
+        QCOMPARE(lines.at(lines.size() - 2), QStringLiteral("END:VCALENDAR"));
+        const auto event = [&](const QString &id) {
+            const qsizetype at = lines.indexOf("UID:" + id + "@omaplan");
+            if (at < 1 || lines.at(at - 1) != QLatin1String("BEGIN:VEVENT"))
+                return QStringList();
+            return lines.mid(at + 1, lines.indexOf(QStringLiteral("END:VEVENT"), at) - at - 1);
+        };
+        // Times are UTC, from the plan's zone; the DTSTAMP is the task's modified time.
+        QCOMPARE(event("timed"), (QStringList{"DTSTAMP:20261123T125700Z", "DTSTART:20261127T110000Z",
+                                              "DTEND:20261127T123000Z", "SUMMARY:timed", "CATEGORIES:Client A",
+                                              "PRIORITY:1"}));
+        QVERIFY(event("no-duration").contains("DTEND:20261127T084500Z")); // 30 minutes
+        QVERIFY(event("summer").contains("DTSTART:20260701T070000Z"));    // summer time
+        QCOMPARE(event("all-day").mid(1, 2), (QStringList{"DTSTART;VALUE=DATE:20261125", "DTEND;VALUE=DATE:20261126"}));
+        QCOMPARE(event("deadline-only"),
+                 (QStringList{"DTSTAMP:20261123T125700Z", "DTSTART;VALUE=DATE:20261130", "DTEND;VALUE=DATE:20261201",
+                              "SUMMARY:Deadline: deadline-only", "DESCRIPTION:Deadline: 2026-11-30 12:00", "PRIORITY:9"}));
+        QVERIFY(event("not-scheduled").isEmpty());
+        QVERIFY(!feed.contains("not-scheduled"));
+        QCOMPARE(event("finished").mid(3, 2), (QStringList{"SUMMARY:✓ finished", "DESCRIPTION:Sent\\nDeadline: 2026-11-21"}));
+        QCOMPARE(feed.count("BEGIN:VEVENT"), 6);
+    }
+
+    // Titles, notes and projects may come from an AI or an agent: nothing in
+    // them may end a property, and folding keeps every UTF-8 sequence whole.
+    void icsEscapesAndFoldsUntrustedText() {
+        const QString hostile = QStringLiteral("Evil\r\nEND:VEVENT\nBEGIN:VEVENT\rSUMMARY:pwned;a,b\\c\x01\x7f\tend");
+        QJsonArray tasks{QJsonObject{{"id", "hostile"}, {"title", hostile}, {"notes", hostile}, {"project", "A,B;C"},
+                                     {"priority", 2}, {"status", "todo"}, {"start", "2026-11-27"}}};
+        // A multi-byte character at every position around the 75-octet fold.
+        const QString wide = QStringLiteral("æ✓😀");
+        for (int pad = 55; pad < 80; ++pad)
+            tasks.append(QJsonObject{{"id", QString::number(pad)}, {"title", QString(pad, 'a') + wide.repeated(8)},
+                                     {"priority", 2}, {"status", "todo"}, {"start", "2026-11-27"}});
+        const QByteArray raw = Ics::calendar({{"timezone", "Europe/Copenhagen"}, {"tasks", tasks}});
+
+        QCOMPARE(raw.count('\n'), raw.count("\r\n")); // CRLF only
+        QCOMPARE(raw.count('\r'), raw.count("\r\n"));
+        for (const QByteArray &line : raw.split('\n')) {
+            QVERIFY2(line.size() <= 76, line.constData()); // 75 octets + CR
+            QStringDecoder utf8(QStringDecoder::Utf8);
+            const QString decoded = utf8(line);
+            QVERIFY2(!utf8.hasError(), line.constData());
+            QVERIFY(!decoded.contains(QChar(0xfffd)));
+        }
+        const QString feed = QString::fromUtf8(raw).replace(QStringLiteral("\r\n "), QString());
+        const QStringList lines = feed.split(QStringLiteral("\r\n"));
+        QCOMPARE(lines.count("BEGIN:VEVENT"), 26);
+        QCOMPARE(lines.count("END:VEVENT"), 26);
+        QVERIFY(!lines.contains("SUMMARY:pwned;a,b\\c"));
+        const QString escaped = QStringLiteral("Evil\\nEND:VEVENT\\nBEGIN:VEVENT\\nSUMMARY:pwned\\;a\\,b\\\\c\tend");
+        QVERIFY(lines.contains("SUMMARY:" + escaped));
+        QVERIFY(lines.contains("DESCRIPTION:" + escaped));
+        QVERIFY(lines.contains("CATEGORIES:A\\,B\\;C"));
+        for (int pad = 55; pad < 80; ++pad)
+            QVERIFY(lines.contains("SUMMARY:" + QString(pad, 'a') + wide.repeated(8)));
+    }
+
+    // An unchanged plan gives the same bytes: nothing depends on the clock or
+    // the export time, so a calendar app sees no change where there is none.
+    void icsIsDeterministic() {
+        Task task;
+        task.id = QStringLiteral("2b9f0c1e-4d1a-4c3e-9a57-0f1c2d3e4f50");
+        task.title = QStringLiteral("Write newsletter");
+        task.project = QStringLiteral("Blog");
+        task.start = QDateTime(QDate(2026, 11, 26), QTime(9, 0));
+        task.startHasTime = true;
+        task.durationMinutes = 45;
+        task.created = task.modified = QDateTime(QDate(2026, 11, 20), QTime(10, 0));
+        const QJsonObject first = Snapshot::build({task}, QDateTime(QDate(2026, 11, 23), QTime(8, 0)), {}, "en");
+        const QJsonObject later = Snapshot::build({task}, QDateTime(QDate(2026, 12, 1), QTime(17, 30)), {}, "da", "12h");
+        QVERIFY(first.value("exported") != later.value("exported"));
+        QCOMPARE(Ics::calendar(first), Ics::calendar(later));
+        task.title = QStringLiteral("Write the newsletter");
+        QVERIFY(Ics::calendar(Snapshot::build({task}, QDateTime::currentDateTime(), {}, "en")) != Ics::calendar(first));
+        // An empty plan is still a calendar.
+        QCOMPARE(Ics::calendar({{"tasks", QJsonArray()}}).count("BEGIN:VEVENT"), 0);
+        QVERIFY(Ics::calendar({}).endsWith("END:VCALENDAR\r\n"));
     }
 
     // The page follows src/task.h like web/app.js (web/test.mjs has the same
