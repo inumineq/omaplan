@@ -1642,6 +1642,39 @@ private slots:
         QCOMPARE(proposed.toJson()[QStringLiteral("start")].toString(), QStringLiteral("2026-12-01T14:30"));
     }
 
+    // A running `omaplan mcp` reads dates the way config.toml says now, even
+    // when `config set dates.order` ran in another process.
+    void mcpFollowsADateOrderSetElsewhere()
+    {
+        QTemporaryDir dir;
+        const QString cfg = dir.filePath(QStringLiteral("config.toml"));
+        const auto writeOrder = [&](const char *order) {
+            QFile f(cfg);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("[dates]\norder = \"") + order + "\"\n");
+        };
+        writeOrder("dmy");
+        qputenv("OMAPLAN_CONFIG", cfg.toLocal8Bit());
+        ConventionGuard guard(DateConvention::resolve(AppConfig::load(cfg), QStringLiteral("en")));
+        Store store(dir.filePath(QStringLiteral("d.db")));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        McpServer mcp(&actions);
+        const auto startOf = [&](int id) {
+            const QJsonObject r = mcp.handle(call(id, QStringLiteral("new"),
+                                                  {{QStringLiteral("title"), QStringLiteral("Blog")},
+                                                   {QStringLiteral("start"), QStringLiteral("3/4")}}))
+                                      .toObject()[QStringLiteral("result")].toObject();
+            return r[QStringLiteral("structuredContent")].toObject()[QStringLiteral("task")].toObject()
+                [QStringLiteral("start")].toString().mid(5); // month-day
+        };
+        QCOMPARE(startOf(1), QStringLiteral("04-03"));
+        writeOrder("mdy"); // `omaplan config set dates.order mdy` elsewhere
+        const QString after = startOf(2);
+        qputenv("OMAPLAN_CONFIG", "");
+        QCOMPARE(after, QStringLiteral("03-04"));
+    }
+
     // MCP holds callers to the tool schemas: enums, types and unknown keys
     // are errors, not a silently different answer.
     void mcpValidatesArguments()
