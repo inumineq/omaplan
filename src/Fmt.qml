@@ -1,15 +1,15 @@
 pragma Singleton
 import QtQuick
 
-// Dates, times and durations in the interface language. Danish: "mandag 24.
-// november". The first day of the week and the clock follow the date
+// Dates, times and durations in the interface language. Day and month names
+// come from the language's locale, and the patterns ("dddd d MMMM", Danish
+// "dddd d. MMMM") from its catalog, so a new language needs no code here. The first day of the week and the clock follow the date
 // convention (the language's, or [dates] in config.toml). A property read in
 // these functions is a dependency of the binding that calls them, so such a
 // binding re-renders when the locale, `clock24` or `weekStart` changes, and
 // qsTr() re-renders it on a language switch.
 QtObject {
     readonly property string lang: uiLanguage.language
-    readonly property bool danish: lang.indexOf("da") === 0
     readonly property var locale: Qt.locale(uiLanguage.localeName)
     readonly property bool clock24: settings.clock24
     readonly property int weekStart: settings.weekStart // 1 = Monday, 7 = Sunday
@@ -70,12 +70,13 @@ QtObject {
         return new Date(2000, 0, 1, h).toLocaleTimeString(locale, "h AP")
     }
     function time(d) { return valid(d) ? d.toLocaleTimeString(locale, clock24 ? "HH:mm" : "h:mm AP") : "" }
-    // "mandag 24. november" / "Monday 24 November"
-    function dayLong(d) { return d.toLocaleDateString(locale, danish ? "dddd d. MMMM" : "dddd d MMMM") }
-    // "man. 24." / "Mon 24"
-    function dayShort(d) { return d.toLocaleDateString(locale, danish ? "ddd d." : "ddd d") }
-    // "24. nov." / "24 Nov"
-    function dateShort(d) { return d.toLocaleDateString(locale, danish ? "d. MMM" : "d MMM") }
+    // Each pattern is a QLocale date format the catalog translates.
+    // "Monday 24 November" / "mandag 24. november"
+    function dayLong(d) { return d.toLocaleDateString(locale, qsTr("dddd d MMMM")) }
+    // "Mon 24" / "man. 24."
+    function dayShort(d) { return d.toLocaleDateString(locale, qsTr("ddd d")) }
+    // "24 Nov" / "24. nov."
+    function dateShort(d) { return d.toLocaleDateString(locale, qsTr("d MMM")) }
     function weekdayShort(d) { return d.toLocaleDateString(locale, "ddd") }
     function monthTitle(d) { return d.toLocaleDateString(locale, "MMMM yyyy") }
     function dayNumber(d) { return d.toLocaleDateString(locale, "d") }
@@ -118,9 +119,9 @@ QtObject {
     function weekTitle(first) {
         var last = addDays(first, 6)
         var range = first.getMonth() === last.getMonth()
-                ? (danish ? dayNumber(first) + ".–" + last.toLocaleDateString(locale, "d. MMMM yyyy")
-                          : dayNumber(first) + "–" + last.toLocaleDateString(locale, "d MMMM yyyy"))
-                : dateShort(first) + " – " + last.toLocaleDateString(locale, danish ? "d. MMM yyyy" : "d MMM yyyy")
+                // A week within one month: its first day's number, then its last date.
+                ? qsTr("%1–%2").arg(dayNumber(first)).arg(last.toLocaleDateString(locale, qsTr("d MMMM yyyy")))
+                : dateShort(first) + " – " + last.toLocaleDateString(locale, qsTr("d MMM yyyy"))
         return qsTr("Week %1").arg(isoWeek(addDays(first, first.getDay() === 0 ? 1 : 0))) + " · " + range
     }
     function priorityLabel(p) { return p === 1 ? qsTr("High") : p === 2 ? qsTr("Medium") : "" }

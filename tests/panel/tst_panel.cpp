@@ -537,6 +537,32 @@ private slots:
         QVERIFY(hasText(m_window->contentItem(), english));
     }
 
+    // A language with no catalog needs no code for its dates: its own day
+    // and month names, in the English patterns.
+    void datesNeedNoCodeForANewLanguage() {
+        QObject *root = m_engine->rootObjects().first();
+        const QDate today = QDate::currentDate();
+        const QLocale german(QLocale::German);
+        writeConfig(QByteArrayLiteral("language = \"de\"\n"));
+        root->setProperty("currentView", 0);
+        pump(200);
+        QVERIFY2(hasText(m_window->contentItem(), german.toString(today, QStringLiteral("dddd d MMMM"))),
+                 qPrintable(german.toString(today, QStringLiteral("dddd d MMMM"))));
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        pump(200);
+        const QDate monday = today.addDays(1 - today.dayOfWeek());
+        const QDate sunday = monday.addDays(6);
+        const QString range = monday.month() == sunday.month()
+            ? QStringLiteral("%1–%2").arg(monday.day()).arg(german.toString(sunday, QStringLiteral("d MMMM yyyy")))
+            : german.toString(monday, QStringLiteral("d MMM")) + QStringLiteral(" – ") + german.toString(sunday, QStringLiteral("d MMM yyyy"));
+        QVERIFY2(hasText(m_window->contentItem(), QRegularExpression(QStringLiteral("^Week \\d+ · ") + QRegularExpression::escape(range) + '$')),
+                 qPrintable(range));
+        writeConfig(QByteArrayLiteral(""));
+        root->setProperty("currentView", 0);
+        pump(200);
+    }
+
     // The timeline keeps every title readable: for generated plans of 1, 10
     // and 40 tasks, at each zoom (stepped with the keys), no bar, mark or
     // title overlaps another task's, a title is inside its bar exactly when

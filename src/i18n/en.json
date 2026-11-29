@@ -9,6 +9,7 @@
   "%1 must be a whole number, got \"%2\"": "%1 must be a whole number, got \"%2\"",
   "%1 tasks added · Ctrl+Z takes them back": "%1 tasks added · Ctrl+Z takes them back",
   "%1: %2": "%1: %2",
+  "%1–%2": "%1–%2",
   "%n tasks": {
     "one": "%n task",
     "other": "%n tasks"
@@ -306,7 +307,12 @@
   "another window": "another window",
   "cannot parse date: %1": "cannot parse date: %1",
   "capture id is not a UUID: %1": "capture id is not a UUID: %1",
+  "d MMM": "d MMM",
+  "d MMM yyyy": "d MMM yyyy",
+  "d MMMM yyyy": "d MMMM yyyy",
   "day/month": "day/month",
+  "ddd d": "ddd d",
+  "dddd d MMMM": "dddd d MMMM",
   "deadline: %1": "deadline: %1",
   "drag": "drag",
   "due %1": "due %1",
