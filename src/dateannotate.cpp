@@ -35,6 +35,25 @@ bool isBareNumber(const QString &word) {
     return re.match(word).hasMatch();
 }
 
+// A day number on its own, perhaps after an article: "2nd", "12.", "the 2nd",
+// "den 12". Unlike in a date field, in free text it is just as often a count
+// ("the 2nd chapter", "12. kapitel").
+bool isLoneDayNumber(const QStringList &words) {
+    static const QRegularExpression day(QStringLiteral("^\\d{1,2}(?:st|nd|rd|th|\\.)?$"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    if (words.size() > 2 || !day.match(words.last()).hasMatch())
+        return false;
+    return words.size() == 1 || DateVocabulary::isDayArticle(words.first().toLower());
+}
+
+// What may follow a lone day number for it to be a date: nothing, a month
+// or a weekday.
+bool endsADate(const QString &nextWord) {
+    static const QRegularExpression trailing(QStringLiteral("\\W+$"));
+    const QString word = nextWord.toLower().remove(trailing);
+    return DateVocabulary::month(word) != 0 || DateVocabulary::weekday(word) != 0;
+}
+
 // "kl. 14:30", "14.30" (when dotted numbers are times), "2pm".
 bool isTimeOnlyPhrase(const QString &phrase) {
     static const QString pattern = QStringLiteral("^(?:%1)?\\s*\\d{1,2}(?:%2\\d{2})?\\s*(?:am|pm|a\\.m\\.|p\\.m\\.)?$");
@@ -116,6 +135,8 @@ QString annotateDates(const QString &text, const QDate &today) {
             // "onsdag 3 timer" is Wednesday, not Wednesday 03:00.
             if (isBareNumber(words[i + len - 1].text) && i + len < words.size()
                 && DateVocabulary::isDurationUnit(words[i + len].text))
+                continue;
+            if (isLoneDayNumber(parts) && i + len < words.size() && !endsADate(words[i + len].text))
                 continue;
             const QString annotation = annotationFor(phrase.toLower(), today);
             if (annotation.isEmpty())

@@ -2000,6 +2000,22 @@ private slots:
                  QStringLiteral("møde onsdag 3 [Wednesday 2026-11-25 03:00] med kunde"));
     }
 
+    // A lone ordinal is a date only at the end of the text or before a month
+    // or weekday; "the 2nd chapter" is not the 2nd of next month.
+    void aLoneOrdinalIsNotADate()
+    {
+        const QDate today(2026, 11, 23);
+        for (const QString &text : {QStringLiteral("write the 2nd chapter"), QStringLiteral("1st draft of the post"),
+                                    QStringLiteral("skriv 12. kapitel"), QStringLiteral("læs den 3 bog")})
+            QCOMPARE(annotateDates(text, today), text);
+        QCOMPARE(annotateDates(QStringLiteral("deadline the 2nd"), today),
+                 QStringLiteral("deadline the 2nd [Wednesday 2026-12-02]"));
+        QCOMPARE(annotateDates(QStringLiteral("frist den 12"), today),
+                 QStringLiteral("frist den 12 [Saturday 2026-12-12]"));
+        QCOMPARE(annotateDates(QStringLiteral("frist den 12. december"), today),
+                 QStringLiteral("frist den 12. december [Saturday 2026-12-12]"));
+    }
+
     // A filter date names a period, not the next occurrence: "1. november"
     // late in November is this year's, "monday" is this week's.
     void filterDatesDoNotRollForward()
