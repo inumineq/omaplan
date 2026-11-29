@@ -7,6 +7,7 @@
   "timeline": "Timeline",
   "exported": "Exported",
   "footer": "Read-only edition",
+  "calendarFeed": "Calendar feed",
   "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
   "weekdaysShort": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],

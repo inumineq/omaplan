@@ -128,7 +128,7 @@ and `--help` with examples. Dates accept ISO and expressions in English or Danis
 - `omaplan edit <id> [fields]`, `omaplan move <id> <when>`, `omaplan done <id>`, `omaplan undone <id>`, `omaplan rm <id>`
 - `omaplan projects`, `omaplan summary [--week|--month]` – short text/JSON summary to give an agent context
 - `omaplan undo` – undo the latest change, whether it came from the GUI or the CLI
-- `omaplan snapshot <path>`, `omaplan serve …` (read-only edition, phase 3)
+- `omaplan snapshot <path>`, `omaplan ics [path]` (the calendar feed), `omaplan serve …` (read-only edition, phase 3)
 - `omaplan mcp` – MCP server over stdio with the same actions as tools
 - `omaplan skill install` – install the bundled agent skill in every agent directory that exists
   (`~/.claude/skills`, `~/.codex`, `~/.vibe`, `~/.config/opencode` and others); `omaplan skill uninstall` removes it
@@ -156,6 +156,8 @@ The plan can be read from a phone or another machine on the user's Tailscale net
 - `omaplan serve` runs on a machine that can act as server and shows the snapshot as a small, server-rendered
   HTML page (overview, list and timeline, mobile friendly, Omarchy dark) plus `/plan.json`. No writing, no
   JavaScript required. The page is in English or Danish, following the browser's language.
+- `/plan.ics` is the same snapshot as an iCalendar feed, so a phone's calendar app can subscribe to the plan;
+  `omaplan ics` writes it without a server. Read-only like the page; the mapping is in `docs/export.md`.
 - Binds to `127.0.0.1` by default; shared on the tailnet with `tailscale serve`. No login of its own: access =
   tailnet.
 - How the snapshot gets to the server machine is the user's choice (Syncthing, rsync over Tailscale, or the
@@ -180,7 +182,8 @@ descriptions, code and documentation are always English. User input may be in an
 
 ## Outside the first version
 
-Replanning, real recurrence, import from/export to calendar (.ics), Google Calendar, sync between machines,
+Replanning, real recurrence, import from calendars (.ics) and writing back from a calendar (the read-only feed
+exists), Google Calendar, sync between machines,
 writing through the read-only edition, notifications.
 
 ## Phases

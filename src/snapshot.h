@@ -37,6 +37,11 @@ QString themeStyle(const QJsonObject &theme);
 QJsonObject build(const QList<Task> &tasks, const QDateTime &exported, const QJsonObject &theme,
                   const QString &language, const QString &clock = {},
                   const QMap<QString, QString> &projectColors = {});
+// The plan as plan.json holds it, read from the store now; empty on a read
+// error.
+QJsonObject current(Store *store, QString *error = nullptr, const QString &language = QStringLiteral("en"));
+// Writes `bytes` to `path` atomically, readable by the owner only.
+bool save(const QString &path, const QByteArray &bytes, QString *error = nullptr);
 // Reads the plan from the store and writes it to `path` atomically.
 bool write(Store *store, const QString &path, QString *error = nullptr,
            const QString &language = QStringLiteral("en"));

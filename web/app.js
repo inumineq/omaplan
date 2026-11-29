@@ -633,7 +633,7 @@ function renderMeta(plan, t) {
 }
 
 function renderFooter(t) {
-  return '  <p>' + esc(t.footer) + ' · <a href="plan.json">plan.json</a></p>';
+  return '  <p>' + esc(t.footer) + ' · <a href="plan.json">plan.json</a> · <a href="plan.ics">' + esc(t.calendarFeed) + '</a></p>';
 }
 
 function renderPage(plan, today, t, active) {

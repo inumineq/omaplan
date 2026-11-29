@@ -163,18 +163,19 @@ QJsonObject build(const QList<Task> &tasks, const QDateTime &exported, const QJs
     return plan;
 }
 
-bool write(Store *store, const QString &path, QString *error, const QString &language) {
+QJsonObject current(Store *store, QString *error, const QString &language) {
     QString readError;
     const QList<Task> tasks = store->tasks(&readError);
     if (!readError.isEmpty()) {
         if (error) *error = readError;
-        return false;
+        return {};
     }
     const AppConfig config = AppConfig::load();
     const QString clock = DateConvention::resolve(config, language).clockName();
-    const QByteArray bytes =
-        QJsonDocument(build(tasks, QDateTime::currentDateTime(), omarchyTheme(), language, clock, config.projectColors))
-            .toJson();
+    return build(tasks, QDateTime::currentDateTime(), omarchyTheme(), language, clock, config.projectColors);
+}
+
+bool save(const QString &path, const QByteArray &bytes, QString *error) {
     const QString dir = QFileInfo(path).absolutePath();
     if (!Store::makePrivateDirectory(dir)) {
         if (error) *error = QStringLiteral("cannot create directory %1").arg(dir);
@@ -182,8 +183,8 @@ bool write(Store *store, const QString &path, QString *error, const QString &lan
     }
     // Owner only: the plan is private, whatever the umask.
     QSaveFile file(path);
-    // A folder no temp file can be made in fails the save; the old plan.json
-    // is never truncated and rewritten in place.
+    // A folder no temp file can be made in fails the save; the old file is
+    // never truncated and rewritten in place.
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
         || file.write(bytes) != bytes.size() || !file.commit()) {
@@ -191,6 +192,11 @@ bool write(Store *store, const QString &path, QString *error, const QString &lan
         return false;
     }
     return true;
+}
+
+bool write(Store *store, const QString &path, QString *error, const QString &language) {
+    const QJsonObject plan = current(store, error, language);
+    return !plan.isEmpty() && save(path, QJsonDocument(plan).toJson(), error);
 }
 
 } // namespace Snapshot

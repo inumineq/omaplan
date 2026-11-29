@@ -67,7 +67,7 @@ task, and dragging its right edge changes the duration (or the deadline it runs 
 
 ## Command line
 
-Every command except `serve` and `mcp` takes `--json`, exits 0/1 and writes errors on stderr. Dates accept ISO
+Every command except `serve` and `mcp` takes `--json` (`ics` only with a path), exits 0/1 and writes errors on stderr. Dates accept ISO
 (`2026-12-01`, `2026-12-01 14:30`) and English or Danish expressions (`"tomorrow"`, `"friday 12"`,
 `"next monday"`, optionally `"at 14:30"`; `"i morgen"`, `"kl. 14:30"`). An empty value clears a field:
 `--project ""`.
@@ -87,6 +87,7 @@ omaplan engines --json        # which AI tools are installed, and the model each
 omaplan skill install         # bundled agent skill in ~/.claude/skills, ~/.codex/skills, ~/.vibe/skills, ...
 omaplan skill install --force # also replace customized SKILL.md files
 omaplan snapshot              # write plan.json for the read-only edition now
+omaplan ics > plan.ics        # the plan as an iCalendar file (or omaplan ics <path>)
 omaplan serve                 # the read-only edition at http://127.0.0.1:8787/
 ```
 
@@ -142,7 +143,8 @@ database instead, unless `OMAPLAN_SNAPSHOT` is set.
 service needs a copy it owns, e.g. with rsync as below.
 
 `omaplan serve [--port N] [--bind ADDR] [--host NAME,...] [--snapshot PATH]` shows the snapshot as a small,
-server-rendered page with overview, list and timeline, plus `/plan.json`. It only reads `plan.json` (never the
+server-rendered page with overview, list and timeline, plus `/plan.json` and the calendar feed `/plan.ics`
+(below). It only reads `plan.json` (never the
 database), cannot write, and the page works without JavaScript. It binds to `127.0.0.1:8787`; share it on your
 tailnet with `tailscale serve`, so access to the page equals access to the tailnet. It answers only to `localhost`,
 IP addresses, the machine's own name, `<machine>.local` and `<machine>.<tailnet>.ts.net`; add other names with
@@ -172,6 +174,23 @@ The page picks a view with anchors (`#overview`, `#list`, `#list-project`, `#tim
 `navigator.language` in `web/app.js`). The colours and the font follow the Omarchy theme and font on the machine
 running `serve`, and otherwise the theme as it was when the snapshot was written; a device without that font
 shows its own monospace. The markup is described in `web/MARKUP.md`.
+
+### Calendar feed
+
+`serve` also offers the plan as an iCalendar feed at `/plan.ics`, so a phone's calendar app can subscribe to it and
+show the plan beside its other calendars. Like the page, it is made from `plan.json` on every request and is
+read-only: changes in the calendar app never reach Omaplan. With `tailscale serve` as above, subscribe to
+`https://<machine>.<your-tailnet>.ts.net/plan.ics` from a device on the tailnet: on iOS as a subscribed calendar
+(Calendar accounts > Add Subscribed Calendar), on Android with an app that subscribes to iCalendar feeds (such as
+ICSx⁵). The page links to it at the bottom.
+
+The feed has the same lack of authentication as the page: anyone who can reach the address can read the whole
+plan. Calendar services that fetch a feed from their own servers (Google Calendar, Outlook.com) cannot reach a
+tailnet, and the feed must not be put on the open internet to make them reach it.
+
+`omaplan ics` writes the same feed without a server and without a display: to stdout, or with `omaplan ics <path>`
+to a file, written atomically and readable by you only (0600), like `plan.json`. What each task becomes, and what
+the feed leaves out, is in [`docs/export.md`](docs/export.md#calendar-feed-planics).
 
 ## Agent skill
 

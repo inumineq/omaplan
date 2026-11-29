@@ -10,6 +10,7 @@
 #include <QUrlQuery>
 #include <algorithm>
 
+#include "ics.h"
 #include "render.h"
 #include "snapshot.h"
 
@@ -178,6 +179,20 @@ QString PlanServer::htmlStyle(const QJsonObject &plan) const {
     return Snapshot::themeStyle(local.isEmpty() ? plan.value("theme").toObject() : local);
 }
 
+// plan.json as an object; empty when it is missing (*missing) or is no
+// snapshot from Omaplan.
+static QJsonObject readPlan(const QString &path, bool *missing) {
+    QFile file(path);
+    *missing = !file.exists() || !file.open(QIODevice::ReadOnly);
+    if (*missing)
+        return {};
+    QJsonParseError parseError;
+    const QJsonObject plan = QJsonDocument::fromJson(file.readAll(), &parseError).object();
+    if (parseError.error != QJsonParseError::NoError || plan.value("format").toString() != QLatin1String("omaplan-plan"))
+        return {};
+    return plan;
+}
+
 PlanServer::Response PlanServer::respond(const QByteArray &method, const QByteArray &target,
                                          const QByteArray &acceptLanguage) const {
     if (method != "GET" && method != "HEAD")
@@ -193,13 +208,12 @@ PlanServer::Response PlanServer::respond(const QByteArray &method, const QByteAr
 
     if (path == "/" || path == "/index.html") {
         const QString lang = language(acceptLanguage);
-        QFile file(m_options.snapshotPath);
-        if (!file.exists() || !file.open(QIODevice::ReadOnly))
+        bool missing = false;
+        const QJsonObject plan = readPlan(m_options.snapshotPath, &missing);
+        if (missing)
             return {200, "text/html; charset=utf-8",
                     Render::messagePage(Render::Message::NoPlan, lang, htmlStyle({})).toUtf8(), {}};
-        QJsonParseError parseError;
-        const QJsonObject plan = QJsonDocument::fromJson(file.readAll(), &parseError).object();
-        if (parseError.error != QJsonParseError::NoError || plan.value("format").toString() != QLatin1String("omaplan-plan"))
+        if (plan.isEmpty())
             return {500, "text/html; charset=utf-8",
                     Render::messagePage(Render::Message::Unreadable, lang, htmlStyle({})).toUtf8(), {}};
         const QString view = QUrlQuery(query).queryItemValue(QStringLiteral("view"));
@@ -211,6 +225,15 @@ PlanServer::Response PlanServer::respond(const QByteArray &method, const QByteAr
         if (!file.open(QIODevice::ReadOnly))
             return {404, "application/json; charset=utf-8", "{\"error\": \"plan.json does not exist yet\"}\n", {}};
         return {200, "application/json; charset=utf-8", file.readAll(), {}};
+    }
+    if (path == "/plan.ics") {
+        bool missing = false;
+        const QJsonObject plan = readPlan(m_options.snapshotPath, &missing);
+        if (missing)
+            return text(404, "plan.json does not exist yet");
+        if (plan.isEmpty())
+            return text(500, "plan.json is not a snapshot from Omaplan");
+        return {200, "text/calendar; charset=utf-8", Ics::calendar(plan), {}};
     }
     if (path == "/style.css" || path == "/app.js") {
         QFile file(QStringLiteral(":/web") + QString::fromUtf8(path));
