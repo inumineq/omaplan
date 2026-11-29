@@ -373,6 +373,40 @@ private slots:
         QCOMPARE(readJsonFile(other).value("tasks").toArray().size(), 2);
     }
 
+    // `omaplan ics` gives the feed serve offers at /plan.ics without a
+    // server: on stdout, or in a file kept as private as plan.json.
+    void cliWritesTheCalendarFeed() {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("t.db")));
+        QVERIFY(store.open());
+        Task task;
+        task.id = Task::newId();
+        task.title = QStringLiteral("Record podcast; part 2");
+        task.start = QDateTime(QDate(2026, 11, 26), QTime(14, 0));
+        task.startHasTime = true;
+        QVERIFY(!store.createTask(task, QStringLiteral("cli")).isEmpty());
+        const QByteArray expected = Ics::calendar(Snapshot::current(&store));
+        QVERIFY(expected.contains("SUMMARY:Record podcast\\; part 2\r\n"));
+
+        QString out, err;
+        QCOMPARE(cli(store, {QStringLiteral("ics")}, &out, &err), 0);
+        QCOMPARE(out.toUtf8(), expected);
+
+        const QString path = dir.filePath(QStringLiteral("feed/plan.ics"));
+        out.clear();
+        QCOMPARE(cli(store, {QStringLiteral("ics"), path, QStringLiteral("--json")}, &out, &err), 0);
+        QCOMPARE(QJsonDocument::fromJson(out.toUtf8()).object().value("path").toString(), path);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), expected);
+        QCOMPARE(file.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());
+
+        // --json describes a written file, so it needs a path.
+        QCOMPARE(cli(store, {QStringLiteral("ics"), QStringLiteral("--json")}, &out, &err), 1);
+        QCOMPARE(cli(store, {QStringLiteral("ics"), path, path}, &out, &err), 1);
+        QCOMPARE(cli(store, {QStringLiteral("ics"), QStringLiteral("--port"), QStringLiteral("1")}, &out, &err), 1);
+    }
+
     void snapshotThemeAsCssVariables() {
         QTemporaryDir dir;
         QVERIFY(Snapshot::omarchyTheme(dir.path()).isEmpty()); // no Omarchy: no theme

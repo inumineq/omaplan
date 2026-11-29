@@ -12,6 +12,7 @@
 
 #include "actions.h"
 #include "config.h"
+#include "ics.h"
 #include "mcp.h"
 #include "server.h"
 #include "snapshot.h"
@@ -49,7 +50,9 @@ static void printHelp(QTextStream &out) {
         "  skill install [--force]|uninstall   install/remove the bundled agent skill\n"
         "  mcp                   MCP server over stdio (claude mcp add omaplan -- omaplan mcp)\n"
         "  snapshot [path]       write plan.json for the read-only edition (also automatic after every change)\n"
-        "  serve [--port N] [--bind ADDR] [--host NAME,...] [--snapshot PATH]   read-only web page (default 127.0.0.1:8787)\n"
+        "  ics [path]            the plan as an iCalendar feed: on stdout, or written to path\n"
+        "  serve [--port N] [--bind ADDR] [--host NAME,...] [--snapshot PATH]   read-only web page and /plan.ics\n"
+        "                        (default 127.0.0.1:8787)\n"
         "\n"
         "Dates accept ISO (2026-12-01, 2026-12-01 14:30) and English/Danish expressions\n"
         "(\"tomorrow\", \"friday 12\", \"next monday\", optional \"at 14:30\"; \"i morgen\", \"kl. 14:30\").\n"
@@ -140,7 +143,7 @@ static const QHash<QString, QStringList> &commandFlags() {
         map.insert(QStringLiteral("serve"), {QStringLiteral("port"), QStringLiteral("bind"), QStringLiteral("host"),
                                              QStringLiteral("snapshot")});
         map.insert(QStringLiteral("summary"), {QStringLiteral("week"), QStringLiteral("month")});
-        for (const char *command : {"show", "move", "done", "undone", "rm", "undo", "redo", "projects", "mcp", "snapshot",
+        for (const char *command : {"show", "move", "done", "undone", "rm", "undo", "redo", "projects", "mcp", "snapshot", "ics",
                                     "config", "engines"})
             map.insert(QLatin1String(command), {});
         return map;
@@ -347,6 +350,41 @@ int runCli(const QStringList &args, Store *store, QTextStream &out, QTextStream 
             printJson(out, obj);
         } else {
             out << QObject::tr("Snapshot written to %1").arg(path) << "\n";
+        }
+        return 0;
+    }
+
+    // The calendar feed serve offers at /plan.ics, made from the same plan
+    // without a server: to stdout for a pipe, or to a private file.
+    if (command == QLatin1String("ics")) {
+        QStringList positional;
+        parseFlags(rest, &positional);
+        if (positional.size() > 1 || (json && positional.isEmpty())) {
+            err << QObject::tr("Usage: omaplan ics [path] [--json]; --json needs a path") << "\n";
+            return 1;
+        }
+        const QJsonObject plan = Snapshot::current(store, &error, UiLanguage::current());
+        if (plan.isEmpty()) {
+            err << error << "\n";
+            return 1;
+        }
+        const QByteArray calendar = Ics::calendar(plan);
+        if (positional.isEmpty()) {
+            out << QString::fromUtf8(calendar);
+            return 0;
+        }
+        const QString path = positional.first();
+        if (!Snapshot::save(path, calendar, &error)) {
+            err << error << "\n";
+            return 1;
+        }
+        if (json) {
+            QJsonObject obj;
+            obj.insert(QStringLiteral("ok"), true);
+            obj.insert(QStringLiteral("path"), path);
+            printJson(out, obj);
+        } else {
+            out << QObject::tr("Calendar written to %1").arg(path) << "\n";
         }
         return 0;
     }
