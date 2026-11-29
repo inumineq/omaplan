@@ -124,7 +124,9 @@ and `--help` with examples. Dates accept ISO and expressions in English or Danis
   it is stored
 - `omaplan new --title T [--start …] [--duration …] [--deadline …] [--project …] [--priority …]` – create directly,
   without AI
-- `omaplan list [--from] [--to] [--project] [--status] [--json]`, `omaplan show <id>`
+- `omaplan list [--today|--week|--from … --to …] [--project] [--status] [--json]`, `omaplan show <id>`; `--today`
+  and `--week` list the tasks dated in the period or running across it plus every open overdue task, never an
+  undated one
 - `omaplan edit <id> [fields]`, `omaplan move <id> <when>`, `omaplan done <id>`, `omaplan undone <id>`, `omaplan rm <id>`
 - `omaplan projects`, `omaplan summary [--week|--month]` – short text/JSON summary to give an agent context
 - `omaplan undo` – undo the latest change, whether it came from the GUI or the CLI

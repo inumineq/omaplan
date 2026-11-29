@@ -1622,6 +1622,134 @@ private slots:
         QVERIFY(month["tasks"].toInt() >= 1);
     }
 
+    // list --today/--week: the period's tasks, the tasks that run across it
+    // and every open overdue task, never an undated one. The week follows
+    // dates.week_start: on a Sunday with weeks from Sunday it is the week
+    // that starts today (where the old `--from monday --to sunday` failed).
+    void listTodayAndWeek()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("p.db")));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        const QDate sunday(2026, 11, 29);
+        const auto make = [&](const QString &title, const QDate &start, const QDate &deadline = {}, bool done = false) {
+            Task t;
+            t.title = title;
+            if (start.isValid())
+                t.start = QDateTime(start, QTime(0, 0));
+            if (deadline.isValid())
+                t.deadline = QDateTime(deadline, QTime(0, 0));
+            t.status = done ? Task::Status::Done : Task::Status::Todo;
+            return actions.create(t, QStringLiteral("cli")).payload["task"].toObject()["id"].toString();
+        };
+        const QString today = make(QStringLiteral("Blog"), sunday);
+        const QString overdue = make(QStringLiteral("Invoice Client A"), sunday.addDays(-9));
+        make(QStringLiteral("Old and done"), sunday.addDays(-9), {}, true);
+        const QString across = make(QStringLiteral("Write series"), sunday.addDays(-4), sunday.addDays(3));
+        const QString deadlineOnly = make(QStringLiteral("Send draft"), {}, sunday);
+        const QString tuesday = make(QStringLiteral("Podcast"), sunday.addDays(2));
+        const QString monday = make(QStringLiteral("Newsletter"), sunday.addDays(-6));
+        make(QStringLiteral("Someday"), {});
+        const auto ids = [](const QJsonArray &array) {
+            QStringList out;
+            for (const QJsonValue &v : array)
+                out << (v.isString() ? v.toString() : v.toObject()["id"].toString());
+            out.sort();
+            return out;
+        };
+        const auto sorted = [](QStringList l) { l.sort(); return l; };
+
+        ListFilter filter;
+        filter.today = sunday;
+        filter.period = ListFilter::Period::Today;
+        ActionResult r = actions.list(filter);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        // The Monday task is still open, so it is overdue too.
+        QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, monday}));
+        QCOMPARE(ids(r.payload["overdue"].toArray()), sorted({overdue, monday}));
+        QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-29"));
+        QVERIFY(r.text.contains(QStringLiteral("(overdue)")));
+
+        DateConvention sundayFirst;
+        sundayFirst.weekStart = 7;
+        {
+            ConventionGuard guard(sundayFirst);
+            filter.period = ListFilter::Period::Week;
+            r = actions.list(filter);
+            QVERIFY2(r.ok, qPrintable(r.error));
+            QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-29"));
+            QCOMPARE(r.payload["to"].toString(), QStringLiteral("2026-12-05"));
+            QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, tuesday, monday}));
+        }
+        DateConvention mondayFirst;
+        mondayFirst.weekStart = 1;
+        ConventionGuard guard(mondayFirst);
+        r = actions.list(filter);
+        QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-23"));
+        QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, monday}));
+
+        // A period and a date range together are an error, not a guess.
+        filter.hasFrom = true;
+        filter.from = sunday;
+        QVERIFY(!actions.list(filter).ok);
+    }
+
+    // The same rule on the command line and over MCP, with the real date.
+    void cliAndMcpListTodayAgree()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("t.db")));
+        QVERIFY(store.open());
+        QString out, err;
+        int code = -1;
+        const QDate now = QDate::currentDate();
+        const auto make = [&](const QStringList &extra) {
+            return cliJson(store, QStringList{QStringLiteral("new"), QStringLiteral("--json")} + extra, &err, &code)
+                ["task"].toObject()["id"].toString();
+        };
+        const QString today = make({QStringLiteral("--title"), QStringLiteral("Blog"), QStringLiteral("--start"), QStringLiteral("today")});
+        const QString late = make({QStringLiteral("--title"), QStringLiteral("Invoice"), QStringLiteral("--deadline"),
+                                   now.addDays(-2).toString(Qt::ISODate)});
+        make({QStringLiteral("--title"), QStringLiteral("Someday")});
+        make({QStringLiteral("--title"), QStringLiteral("Later"), QStringLiteral("--start"), now.addDays(30).toString(Qt::ISODate)});
+
+        const QJsonObject listed = cliJson(store, {QStringLiteral("list"), QStringLiteral("--today"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 0);
+        QStringList got;
+        for (const QJsonValue &v : listed["tasks"].toArray())
+            got << v.toObject()["id"].toString();
+        got.sort();
+        QStringList want{today, late};
+        want.sort();
+        QCOMPARE(got, want);
+        QCOMPARE(listed["overdue"].toArray(), QJsonArray{late});
+
+        Actions actions(&store);
+        McpServer mcp(&actions);
+        const QJsonObject viaMcp = mcp.handle(call(1, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("today")}}))
+                                       .toObject()["result"].toObject()["structuredContent"].toObject();
+        QCOMPARE(viaMcp, listed);
+        const QJsonObject week = cliJson(store, {QStringLiteral("list"), QStringLiteral("--week"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 0);
+        QCOMPARE(mcp.handle(call(2, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("week")}}))
+                     .toObject()["result"].toObject()["structuredContent"].toObject(), week);
+
+        // Mutually exclusive, with a clear error on both.
+        err.clear();
+        QCOMPARE(cli(store, {QStringLiteral("list"), QStringLiteral("--today"), QStringLiteral("--week")}, &out, &err), 1);
+        QVERIFY2(err.contains(QStringLiteral("--today")), qPrintable(err));
+        err.clear();
+        QCOMPARE(cli(store, {QStringLiteral("list"), QStringLiteral("--week"), QStringLiteral("--from"), QStringLiteral("today")}, &out, &err), 1);
+        QVERIFY2(err.contains(QStringLiteral("from")), qPrintable(err));
+        const QJsonObject refused = mcp.handle(call(3, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("today")},
+                                                                                 {QStringLiteral("to"), QStringLiteral("friday")}}))
+                                        .toObject()["result"].toObject();
+        QVERIFY(refused["isError"].toBool());
+        QVERIFY(mcp.handle(call(4, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("month")}}))
+                    .toObject()["result"].toObject()["isError"].toBool());
+    }
+
     void dateParsing()
     {
         const QDate today(2026, 11, 23); // a Monday

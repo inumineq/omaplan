@@ -33,7 +33,10 @@ static void printHelp(QTextStream &out) {
         "Commands:\n"
         "  open                  Open the window (default without arguments)\n"
         "  new --title T [--notes N] [--project P] [--priority 1-3] [--start D] [--duration MIN] [--deadline D]\n"
-        "  list [--from D] [--to D] [--project P] [--status todo|done]\n"
+        "  list [--today | --week | [--from D] [--to D]] [--project P] [--status todo|done]\n"
+        "                        --today and --week: tasks whose start or deadline is in the period or that run\n"
+        "                        across it, plus every open overdue task; tasks without a date are left out\n"
+        "                        (also with --from/--to). The week starts on dates.week_start.\n"
         "  show <id>\n"
         "  edit <id> [--title T] [--notes N] [--project P] [--priority N] [--start D] [--duration MIN] [--deadline D] [--status S]\n"
         "  move <id> <when>\n"
@@ -60,6 +63,7 @@ static void printHelp(QTextStream &out) {
         "\n"
         "Examples:\n"
         "  omaplan new --title \"Write blog post\" --project Blog --start friday\n"
+        "  omaplan list --today --json\n"
         "  omaplan list --from today --to \"next friday\" --json\n"
         "  omaplan move <id> \"tuesday at 14:00\"\n"
         "  omaplan done <id>\n"
@@ -87,12 +91,12 @@ static const QHash<QString, QString> &legacyFlags() {
 
 // Splits "--flag value" pairs from positional arguments. A flag at the end, or
 // followed by another flag, gets an empty value; the switches (--yes,
-// --force, --week, --month) never take a value, so `add --yes buy milk`
+// --force, --today, --week, --month) never take a value, so `add --yes buy milk`
 // keeps "buy". Old Danish flag names are stored under their English names.
 // Whether args[i], a flag, takes args[i + 1] as its value.
 static bool takesValue(const QStringList &args, int i) {
-    static const QStringList switches = {QStringLiteral("yes"), QStringLiteral("force"), QStringLiteral("week"),
-                                         QStringLiteral("month")};
+    static const QStringList switches = {QStringLiteral("yes"), QStringLiteral("force"), QStringLiteral("today"),
+                                         QStringLiteral("week"), QStringLiteral("month")};
     const QString key = legacyFlags().value(args[i].mid(2), args[i].mid(2));
     return !switches.contains(key) && i + 1 < args.size() && !args[i + 1].startsWith(QLatin1String("--"));
 }
@@ -136,7 +140,7 @@ static const QHash<QString, QStringList> &commandFlags() {
         map.insert(QStringLiteral("new"), fields);
         map.insert(QStringLiteral("edit"), fields);
         map.insert(QStringLiteral("list"), {QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("project"),
-                                            QStringLiteral("status")});
+                                            QStringLiteral("status"), QStringLiteral("today"), QStringLiteral("week")});
         map.insert(QStringLiteral("add"), {QStringLiteral("engine"), QStringLiteral("yes"), QStringLiteral("model"),
                                            QStringLiteral("endpoint")});
         map.insert(QStringLiteral("skill"), {QStringLiteral("force")});
@@ -495,6 +499,14 @@ int runCli(const QStringList &args, Store *store, QTextStream &out, QTextStream 
             }
             (key == QLatin1String("from") ? filter.hasFrom : filter.hasTo) = true;
         }
+        const bool todayFlag = flags.contains(QStringLiteral("today"));
+        if (todayFlag && flags.contains(QStringLiteral("week"))) {
+            err << QObject::tr("Choose either --today or --week") << "\n";
+            return 1;
+        }
+        filter.period = todayFlag ? ListFilter::Period::Today
+                        : flags.contains(QStringLiteral("week")) ? ListFilter::Period::Week
+                                                                 : ListFilter::Period::None;
         if (flags.contains(QStringLiteral("project")))
             filter.project = flags[QStringLiteral("project")];
         if (flags.contains(QStringLiteral("status")))

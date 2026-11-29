@@ -76,6 +76,8 @@ Every command except `serve` and `mcp` takes `--json` (`ics` only with a path), 
 omaplan add "write blog post friday at 14:30, 30 min, project Blog"   # AI proposal (shown first)
 omaplan add "buy milk tomorrow" --yes --json                           # store directly
 omaplan new --title "Buy milk" --start tomorrow --project Errands
+omaplan list --today --json                                            # today, plus open overdue tasks
+omaplan list --week --json                                             # this week (dates.week_start)
 omaplan list --from today --to "next friday" --json
 omaplan show <id>  ·  omaplan edit <id> --deadline friday
 omaplan move <id> "tuesday at 14:00"  ·  omaplan done <id>  ·  omaplan rm <id>
@@ -90,6 +92,13 @@ omaplan snapshot              # write plan.json for the read-only edition now
 omaplan ics > plan.ics        # the plan as an iCalendar file (or omaplan ics <path>)
 omaplan serve                 # the read-only edition at http://127.0.0.1:8787/
 ```
+
+`list --today` and `list --week` show the tasks whose start or deadline falls in the period or that run across it
+(a task from Monday to Friday is on Wednesday too), plus every open overdue task, whose ids `--json` also lists under
+`overdue`. Tasks without a start or a deadline are left out of every date filter, `--from`/`--to` included; `list
+--status todo` shows them. The week starts on `dates.week_start`. `--today` and `--week` cannot be combined with each
+other or with `--from`/`--to`. (`summary` counts by a different rule: a task without dates counts on the day it was
+created.)
 
 Global options: `--db <path>` uses another database, `--lang da|en` picks the interface language (see
 [Language](#language)). The Danish flags of 0.1 (`--titel`, `--frist`, `--ja`, ...) still work as hidden
@@ -109,7 +118,8 @@ set the language, `dates.*`, `projects.*`, the model names, the timeout, the def
 what runs or where data goes (`engine.command`, `engine.local.endpoint`, `engine.local.api`, `snapshot.path`);
 those take `omaplan config set` or the settings panel. It can pick the `command` engine only once you have set its
 command line yourself. The arguments are named like the CLI flags (`title`, `start`, `duration`, `deadline`,
-`project`, `from`, `to`, ...; `when` for `move`, `period` = `week`|`month` for `summary`, `text` and `engine` for
+`project`, `from`, `to`, ...; `when` for `move`, `period` = `today`|`week` for `list` and `week`|`month` for
+`summary`, `text` and `engine` for
 `propose`/`add`), and dates accept the same expressions. Changes get the source `mcp`, show up live in the window
 and can be undone from there.
 

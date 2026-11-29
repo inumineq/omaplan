@@ -28,6 +28,13 @@ struct ListFilter {
     QDate to;
     QString project;      // empty = all
     QString status;       // empty = all, "todo"/"done"
+    // Today or this week (from dates.week_start), instead of from/to: a task
+    // whose start or deadline falls in the period, or that runs across it,
+    // plus every open overdue task. Tasks without start and deadline are left
+    // out, as with from/to. Combined with from/to it is an error.
+    enum class Period { None, Today, Week };
+    Period period = Period::None;
+    QDate today;          // invalid = the current date (tests pin it)
 };
 
 // Every change to the plan goes through here — CLI, MCP and QML alike — so the

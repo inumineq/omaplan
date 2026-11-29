@@ -78,8 +78,15 @@ QJsonObject McpServer::toolList() {
                                                                    "removes the key.")));
 
     QJsonArray tools;
-    tools << tool(QStringLiteral("list"), QStringLiteral("List tasks, optionally filtered by date range, project and status."),
-                  {{QStringLiteral("from"), prop(QStringLiteral("string"), QStringLiteral("From date (inclusive), e.g. \"today\"."))},
+    tools << tool(QStringLiteral("list"),
+                  QStringLiteral("List tasks, optionally filtered by period or date range, project and status. "
+                                 "period today or week (the week starts on dates.week_start): tasks whose start or "
+                                 "deadline is in the period or that run across it, plus every open overdue task "
+                                 "(their ids are in \"overdue\"). Tasks without start and deadline are left out of "
+                                 "every date filter. period cannot be combined with from/to."),
+                  {{QStringLiteral("period"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
+                                                          {QStringLiteral("enum"), QJsonArray{QStringLiteral("today"), QStringLiteral("week")}}}},
+                   {QStringLiteral("from"), prop(QStringLiteral("string"), QStringLiteral("From date (inclusive), e.g. \"today\"."))},
                    {QStringLiteral("to"), prop(QStringLiteral("string"), QStringLiteral("To date (inclusive), e.g. \"next friday\"."))},
                    {QStringLiteral("project"), prop(QStringLiteral("string"), QStringLiteral("Only this project."))},
                    {QStringLiteral("status"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
@@ -245,6 +252,10 @@ QJsonObject McpServer::callTool(const QString &name, const QJsonObject &given) {
                 return textResult(failure(key + QStringLiteral(": ") + error));
             (key == QLatin1String("from") ? filter.hasFrom : filter.hasTo) = true;
         }
+        const QString period = args.value(QStringLiteral("period")).toString();
+        filter.period = period == QLatin1String("today") ? ListFilter::Period::Today
+                        : period == QLatin1String("week") ? ListFilter::Period::Week
+                                                          : ListFilter::Period::None;
         filter.project = args.value(QStringLiteral("project")).toString();
         filter.status = args.value(QStringLiteral("status")).toString();
         return textResult(m_actions->list(filter));

@@ -19,9 +19,13 @@ from.
 ## When to use it
 
 - "Put it in my plan" → `omaplan add "<text>"`.
-- "What's on my plan this week?" → `omaplan summary --week --json` or
-  `omaplan list --from monday --to sunday --json` (filter dates mean this
-  week's monday; tasks without a date are left out).
+- "What do I have today?" → `omaplan list --today --json`; "what's on my
+  plan this week?" → `omaplan list --week --json` (the week starts on the
+  user's `dates.week_start`), or `omaplan summary --week --json` for counts.
+  Both lists hold the tasks whose start or deadline is in the period or that
+  run across it, plus every open overdue task (their ids are in `overdue`;
+  mention those first). Tasks without any date are left out; `omaplan list
+  --status todo --json` shows them.
 - "Remind me to ..." → `omaplan add "<text>"` (dates are parsed from the
   text, e.g. "tomorrow", "friday 12", "next week", or Danish "i morgen").
 
@@ -34,7 +38,7 @@ language.
   AI engine proposes tasks from free text. **Show the proposal first; only
   add `--yes` when the user has explicitly asked you to save directly.**
 - `omaplan new --title "Buy milk" --start tomorrow` — create directly.
-- `omaplan list [--from D] [--to D] [--project P] [--status todo|done] --json`
+- `omaplan list [--today | --week | --from D --to D] [--project P] [--status todo|done] --json`
 - `omaplan show <id>`, `omaplan edit <id> --deadline friday`,
   `omaplan move <id> "tuesday at 14:00"`, `omaplan done <id>`, `omaplan rm <id>`
 - `omaplan projects`, `omaplan summary [--week|--month] --json`
