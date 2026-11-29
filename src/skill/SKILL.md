@@ -44,6 +44,9 @@ language.
 - `omaplan projects`, `omaplan summary [--week|--month] --json`
 - `omaplan undo` — reverts the newest change from GUI, CLI or agent;
   `omaplan redo` re-applies the newest undo.
+- `omaplan doctor --json` — read-only health checks (database, config.toml,
+  plan.json, the AI engine's tool, this skill); run it when a command fails
+  in a way you cannot explain, and pass each problem's `fix` on to the user.
 - `omaplan config list --json` — the settings (AI engine and model per
   engine, date notation, project colours) with their allowed values;
   `omaplan config set <key> <value>` changes one, but only when the user asked

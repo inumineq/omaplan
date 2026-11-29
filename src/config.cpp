@@ -435,6 +435,36 @@ QString ConfigFile::value(const QString &section, const QString &key, bool *foun
     return where.line >= 0 ? parseLine(m_lines.at(where.line)).value : QString();
 }
 
+bool ConfigFile::check(QStringList *unreadable, QStringList *unknown) const {
+    if (!m_readError.isEmpty())
+        return false;
+    QString section;
+    for (int i = 0; i < m_lines.size(); ++i) {
+        const QString &raw = m_lines.at(i);
+        const QString trimmed = raw.trimmed();
+        const Line line = parseLine(raw);
+        const bool quoted = line.kind == Line::Value && line.valueStart < raw.size()
+                            && (raw.at(line.valueStart) == QLatin1Char('"') || raw.at(line.valueStart) == QLatin1Char('\''));
+        const bool closed = !quoted || (line.valueEnd - 1 > line.valueStart && raw.at(line.valueEnd - 1) == raw.at(line.valueStart));
+        if ((line.kind == Line::Other && !trimmed.isEmpty() && !trimmed.startsWith(QLatin1Char('#'))) || !closed) {
+            *unreadable << QStringLiteral("%1: %2").arg(i + 1).arg(trimmed);
+            continue;
+        }
+        if (line.kind == Line::Section) {
+            section = canonicalSection(line.name);
+            continue;
+        }
+        if (line.kind != Line::Value)
+            continue;
+        const QString name = section.isEmpty() ? line.name
+                                               : section + QLatin1Char('.') + canonicalKey(section, line.name);
+        ConfigKey key;
+        if (!ConfigKeys::find(name, &key))
+            *unknown << name;
+    }
+    return true;
+}
+
 QStringList ConfigFile::keys(const QString &section) const {
     QStringList out;
     QString current;

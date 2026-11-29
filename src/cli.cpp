@@ -50,6 +50,8 @@ static void printHelp(QTextStream &out) {
         "                        settings in config.toml (engine.default, engine.claude.model, dates.order,\n"
         "                        projects.<name>, ...); `config list` shows every key\n"
         "  engines               the AI engines: installed or not, and the model each one uses\n"
+        "  doctor                check the database, config.toml, plan.json, the AI engine's tool and the agent\n"
+        "                        skill; changes nothing. Exit 1 with each problem and its fix on stderr\n"
         "  skill install [--force]|uninstall   install/remove the bundled agent skill\n"
         "  mcp                   MCP server over stdio (claude mcp add omaplan -- omaplan mcp)\n"
         "  snapshot [path]       write plan.json for the read-only edition (also automatic after every change)\n"
@@ -148,7 +150,7 @@ static const QHash<QString, QStringList> &commandFlags() {
                                              QStringLiteral("snapshot")});
         map.insert(QStringLiteral("summary"), {QStringLiteral("week"), QStringLiteral("month")});
         for (const char *command : {"show", "move", "done", "undone", "rm", "undo", "redo", "projects", "mcp", "snapshot", "ics",
-                                    "config", "engines"})
+                                    "config", "engines", "doctor"})
             map.insert(QLatin1String(command), {});
         return map;
     }();
@@ -279,6 +281,23 @@ int runCli(const QStringList &args, Store *store, QTextStream &out, QTextStream 
             return 1;
         }
         return emitResult(out, json, Actions::engines());
+    }
+
+    // Before the store opens: opening would create or migrate the database
+    // the doctor is about to look at.
+    if (command == QLatin1String("doctor")) {
+        QStringList positional;
+        parseFlags(rest, &positional);
+        if (!positional.isEmpty()) {
+            err << QObject::tr("Usage: omaplan doctor [--json]") << "\n";
+            return 1;
+        }
+        const ActionResult report = Actions(store).doctor();
+        emitResult(out, json, report);
+        if (report.ok)
+            return 0;
+        err << report.error << "\n";
+        return 1;
     }
 
     // The read-only edition's web server reads plan.json only, never the

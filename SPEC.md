@@ -130,6 +130,8 @@ and `--help` with examples. Dates accept ISO and expressions in English or Danis
 - `omaplan edit <id> [fields]`, `omaplan move <id> <when>`, `omaplan done <id>`, `omaplan undone <id>`, `omaplan rm <id>`
 - `omaplan projects`, `omaplan summary [--week|--month]` – short text/JSON summary to give an agent context
 - `omaplan undo` – undo the latest change, whether it came from the GUI or the CLI
+- `omaplan doctor` – read-only health checks (database, schema, WAL, undo history, tasks, config.toml, plan.json,
+  the engine's tool, the agent skill); exit 1 with each problem and its fix on stderr
 - `omaplan snapshot <path>`, `omaplan ics [path]` (the calendar feed), `omaplan serve …` (read-only edition, phase 3)
 - `omaplan mcp` – MCP server over stdio with the same actions as tools
 - `omaplan skill install` – install the bundled agent skill in every agent directory that exists

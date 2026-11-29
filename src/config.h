@@ -134,6 +134,11 @@ public:
     // Every key set in a section, in file order (for [projects]).
     QStringList keys(const QString &section) const;
     QString text() const { return m_lines.join(QLatin1Char('\n')); }
+    // For `omaplan doctor`: the lines Omaplan cannot read ("3: colour blue",
+    // an unclosed quote or section) and the keys it does not know
+    // ("engine.colour"), aliases of 0.1 counting as known. False when the
+    // file exists but cannot be read.
+    bool check(QStringList *unreadable, QStringList *unknown) const;
     // Refuses (with an error) when the file existed but could not be read:
     // writing would replace settings this object never saw. A new file is
     // private (0600); an existing one keeps its mode, and a symlink stays.

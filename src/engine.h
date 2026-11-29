@@ -41,6 +41,8 @@ public:
     // PATH); whyNot then says what is missing. Engines that need no external
     // tool (ollama is checked at request time) return true.
     virtual bool available(QString *whyNot = nullptr) const;
+    // The command available() looks for on PATH; empty when none.
+    QString requiredTool() const { return m_requiredTool; }
 
     void propose(const QString &text, const PromptContext &context = PromptContext());
     void cancel();

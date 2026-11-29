@@ -62,6 +62,12 @@ public:
     ActionResult show(const QString &id);
     ActionResult projects();
     ActionResult summary(bool week); // true = this week (from dates.week_start), false = this month
+    // Read-only checks of the database, config.toml, the snapshot, the AI
+    // engine's tool and the agent skill (actions_doctor.cpp). ok = no
+    // problem; the payload always holds every check, and `error` each
+    // problem with its fix. Opens its own read-only connection to the
+    // database, so the store need not be open.
+    ActionResult doctor();
 
     // Pure date parsing, no I/O: ISO dates and datetimes plus Danish/English
     // expressions ("i morgen", "fredag 12", "tomorrow", "next monday", with an

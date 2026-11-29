@@ -86,6 +86,7 @@ omaplan undo --json
 omaplan config list           # every setting, its value and the allowed values (also config get|set|unset|path)
 omaplan config set engine.claude.model sonnet
 omaplan engines --json        # which AI tools are installed, and the model each one uses
+omaplan doctor                # check the database, config.toml, plan.json, the engine's tool and the skill
 omaplan skill install         # bundled agent skill in ~/.claude/skills, ~/.codex/skills, ~/.vibe/skills, ...
 omaplan skill install --force # also replace customized SKILL.md files
 omaplan snapshot              # write plan.json for the read-only edition now
@@ -100,6 +101,25 @@ omaplan serve                 # the read-only edition at http://127.0.0.1:8787/
 other or with `--from`/`--to`. (`summary` counts by a different rule: a task without dates counts on the day it was
 created.)
 
+`omaplan doctor` (also `--json`, and the MCP tool `doctor`) checks what Omaplan depends on, one row per check, and
+changes nothing: it opens the database read-only (never creating or migrating it) and never starts an engine. It
+exits 0 when every check passes, and 1 with each problem and how to fix it on stderr.
+
+| Check | What it looks at |
+|---|---|
+| `database` | the database opens and `PRAGMA integrity_check` says ok (no database yet is fine) |
+| `schema` | the schema version is this build's; an older one is migrated by the next command, a newer one needs a newer Omaplan |
+| `journal` | the journal mode is WAL |
+| `history` | every entry in the change history parses and can be undone |
+| `tasks` | every task passes today's validation (the ids of those that do not; undo is unaffected) |
+| `config.reads` | every line of `config.toml` can be read |
+| `config.keys` | `config.toml` holds no unknown keys |
+| `config.private` | `config.toml` is not readable by other users |
+| `snapshot.writable` | the snapshot path can be written |
+| `snapshot.fresh` | `plan.json` is not older than the latest change |
+| `engine` | the configured engine's tool is on PATH (it is never started) |
+| `skill` | an installed agent skill is the bundled version |
+
 Global options: `--db <path>` uses another database, `--lang da|en` picks the interface language (see
 [Language](#language)). The Danish flags of 0.1 (`--titel`, `--frist`, `--ja`, ...) still work as hidden
 aliases for backward compatibility.
@@ -113,7 +133,7 @@ about the source ("Changed from the command line"). Concurrent writes are safe (
 
 `omaplan mcp` is an MCP server over stdio (JSON-RPC 2.0) with the same actions as the command line as tools:
 `list`, `show`, `new`, `edit`, `move`, `done`, `undone`, `rm`, `undo`, `redo`, `projects`, `summary`, `propose`,
-`approve` and `add`, plus `config_list`, `config_get`, `config_set` and `engines` for the settings. An agent may
+`approve` and `add`, plus `config_list`, `config_get`, `config_set` and `engines` for the settings, and `doctor`. An agent may
 set the language, `dates.*`, `projects.*`, the model names, the timeout, the default engine and compare, but not
 what runs or where data goes (`engine.command`, `engine.local.endpoint`, `engine.local.api`, `snapshot.path`);
 those take `omaplan config set` or the settings panel. It can pick the `command` engine only once you have set its

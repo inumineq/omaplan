@@ -125,6 +125,16 @@ static QJsonObject readJsonFile(const QString &path) {
     return QJsonDocument::fromJson(file.readAll()).object();
 }
 
+// Writes `bytes` to `path` (making its folder) with the given mode.
+static void writeFile(const QString &path, const QByteArray &bytes, int mode) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(f.write(bytes), bytes.size());
+    f.close();
+    QVERIFY(::chmod(QFile::encodeName(path).constData(), mode_t(mode)) == 0);
+}
+
 static QString repoFile(const QString &relative) {
     return QDir(QStringLiteral(OMAPLAN_SRC "/..")).filePath(relative);
 }
@@ -2791,6 +2801,156 @@ private slots:
         QCOMPARE(restored.title, QStringLiteral("Old title"));
     }
 
+    // `omaplan doctor` on a healthy setup: exit 0, every check ok or skipped.
+    void doctorPassesAHealthySetup()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("plan.db"));
+        writeFile(dir.filePath(QStringLiteral("config.toml")), "[engine]\ndefault = \"command\"\ncommand = \"cat\"\n", 0600);
+        int code = -1;
+        runOmaplan(db, {QStringLiteral("new"), QStringLiteral("--title"), QStringLiteral("Blog"), QStringLiteral("--start"),
+                        QStringLiteral("today")}, &code);
+        QCOMPARE(code, 0);
+        QString err;
+        const QJsonObject report = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                      &code, &err).toUtf8()).object();
+        QVERIFY2(code == 0, qPrintable(err));
+        QVERIFY(err.isEmpty());
+        QVERIFY(report["ok"].toBool());
+        QStringList names;
+        for (const QJsonValue &row : report["checks"].toArray()) {
+            const QJsonObject check = row.toObject();
+            names << check["name"].toString();
+            QVERIFY2(check["status"].toString() == QLatin1String("ok"),
+                     qPrintable(check["name"].toString() + QStringLiteral(": ") + check["detail"].toString()));
+            QVERIFY(!check["fix"].toString().isEmpty());
+        }
+        QCOMPARE(names, (QStringList{"database", "schema", "journal", "history", "tasks", "config.reads", "config.keys",
+                                     "config.private", "snapshot.writable", "snapshot.fresh", "engine", "skill"}));
+        // The text form is the same table, one row per check.
+        const QString text = runOmaplan(db, {QStringLiteral("doctor")}, &code, &err);
+        QCOMPARE(code, 0);
+        QCOMPARE(text.trimmed().split(QLatin1Char('\n')).size(), names.size());
+    }
+
+    // Each problem is found, named on stderr with its fix, and exits 1;
+    // doctor itself changes nothing, and undo still works past a task that
+    // breaks today's rules.
+    void doctorFindsProblemsAndChangesNothing()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("plan.db"));
+        const QString config = dir.filePath(QStringLiteral("config.toml"));
+        int code = -1;
+        QString err;
+
+        // No database: reported, and not created.
+        runOmaplan(db, {QStringLiteral("doctor")}, &code, &err);
+        QVERIFY(!QFileInfo::exists(db));
+
+        const QString id = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("new"), QStringLiteral("--title"),
+                                                                   QStringLiteral("Blog"), QStringLiteral("--json")}).toUtf8())
+                               .object()["task"].toObject()["id"].toString();
+        {
+            Store store(db);
+            QVERIFY(store.open());
+            QSqlQuery q(store.database());
+            QVERIFY(q.exec(QStringLiteral("UPDATE tasks SET priority = 7")));
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO changes (at, source, kind, task_id, before_json, after_json) "
+                                          "VALUES ('2026-11-01T10:00:00', 'cli', 'update', 'x', '{', '{')")));
+        }
+        QFile::remove(dir.filePath(QStringLiteral("plan.json")));
+        writeFile(config, "[engine]\ndefault = \"vibe\"\ncolour = \"blue\"\nthis is not toml\n", 0644);
+        const QString skill = dir.filePath(QStringLiteral(".claude/skills/omaplan/SKILL.md"));
+        QFile previous(QStringLiteral(OMAPLAN_SRC "/../tests/fixtures/skill-main.md"));
+        QVERIFY(previous.open(QIODevice::ReadOnly));
+        writeFile(skill, previous.readAll(), 0600);
+
+        const auto bytes = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray dbBefore = bytes(db), configBefore = bytes(config);
+        const QJsonObject report = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                      &code, &err).toUtf8()).object();
+        QCOMPARE(code, 1);
+        QVERIFY(!report["ok"].toBool());
+        QHash<QString, QJsonObject> checks;
+        for (const QJsonValue &row : report["checks"].toArray())
+            checks.insert(row.toObject()["name"].toString(), row.toObject());
+        for (const char *name : {"history", "tasks", "config.reads", "config.private", "snapshot.fresh", "engine", "skill"}) {
+            QVERIFY2(checks[name]["status"] == QStringLiteral("problem"), name);
+            QVERIFY2(err.contains(QLatin1String(name) + QStringLiteral(": ")), qPrintable(err));
+        }
+        QVERIFY(checks["tasks"]["detail"].toString().contains(id));
+        QVERIFY(checks["config.reads"]["detail"].toString().contains(QStringLiteral("4: this is not toml")));
+        QVERIFY(err.contains(QStringLiteral("Fix: ")));
+        QCOMPARE(bytes(db), dbBefore);
+        QCOMPARE(bytes(config), configBefore);
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("plan.json"))));
+
+        // With the unreadable line gone, the unknown key is the problem.
+        writeFile(config, "[engine]\ndefault = \"vibe\"\ncolour = \"blue\"\n", 0600);
+        const QJsonObject keys = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                    &code, &err).toUtf8()).object();
+        for (const QJsonValue &row : keys["checks"].toArray())
+            if (row.toObject()["name"] == QStringLiteral("config.keys"))
+                QVERIFY(row.toObject()["detail"].toString().contains(QStringLiteral("engine.colour")));
+
+        // The task that breaks today's rules does not stop undo.
+        runOmaplan(db, {QStringLiteral("edit"), id, QStringLiteral("--title"), QStringLiteral("Blog post")}, &code);
+        QCOMPARE(code, 0);
+        runOmaplan(db, {QStringLiteral("undo")}, &code);
+        QCOMPARE(code, 0);
+
+        // A database from a newer build: named, never migrated.
+        {
+            Store store(db);
+            QVERIFY(store.open());
+            QVERIFY(QSqlQuery(store.database()).exec(QStringLiteral("PRAGMA user_version = 99")));
+        }
+        const QJsonObject newer = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                     &code, &err).toUtf8()).object();
+        QCOMPARE(code, 1);
+        for (const QJsonValue &row : newer["checks"].toArray()) {
+            const QJsonObject check = row.toObject();
+            if (check["name"] == QStringLiteral("schema")) {
+                QCOMPARE(check["status"].toString(), QStringLiteral("problem"));
+                QVERIFY(check["detail"].toString().contains(QStringLiteral("99")));
+            }
+            if (check["name"] == QStringLiteral("history"))
+                QCOMPARE(check["status"].toString(), QStringLiteral("skipped"));
+        }
+        QSqlDatabase raw = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("doctor-check"));
+        raw.setDatabaseName(db);
+        QVERIFY(raw.open());
+        QSqlQuery version(raw);
+        QVERIFY(version.exec(QStringLiteral("PRAGMA user_version")) && version.next());
+        QCOMPARE(version.value(0).toInt(), 99);
+        version = QSqlQuery();
+        raw.close();
+        raw = QSqlDatabase();
+        QSqlDatabase::removeDatabase(QStringLiteral("doctor-check"));
+    }
+
+    // MCP's doctor is the CLI's report; a problem is the answer, not an error.
+    void mcpDoctorMatchesTheCli()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("m.db")));
+        QVERIFY(store.open());
+        QString err;
+        int code = -1;
+        const QJsonObject cliReport = cliJson(store, {QStringLiteral("doctor"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 1); // no AI engine on the test PATH
+        QVERIFY(err.contains(QStringLiteral("engine: ")));
+        Actions actions(&store);
+        McpServer mcp(&actions);
+        const QJsonObject result = mcp.handle(call(1, QStringLiteral("doctor"))).toObject()["result"].toObject();
+        QVERIFY(!result["isError"].toBool());
+        QCOMPARE(result["structuredContent"].toObject(), cliReport);
+    }
+
     // A stored value that today's rules reject (here a long project) does
     // not lock the task: its other fields stay editable.
     void aTaskWithALegacyValueStaysEditable()
@@ -4651,7 +4811,10 @@ private slots:
     }
 
     // Runs the real binary with a private database and config.
-    static QString runOmaplan(const QString &db, const QStringList &args, int *code = nullptr) {
+    // With `errText`, stderr goes there instead of after stdout; `extra`
+    // adds to or replaces variables of the environment.
+    static QString runOmaplan(const QString &db, const QStringList &args, int *code = nullptr,
+                              QString *errText = nullptr, const QHash<QString, QString> &extra = {}) {
         QProcess process;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert(QStringLiteral("OMAPLAN_DB"), db);
@@ -4661,11 +4824,17 @@ private slots:
         env.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
         env.remove(QStringLiteral("LANGUAGE"));
         env.remove(QStringLiteral("LC_ALL"));
+        for (auto it = extra.begin(); it != extra.end(); ++it)
+            env.insert(it.key(), it.value());
         process.setProcessEnvironment(env);
         process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/../omaplan"), args);
         process.waitForFinished(20000);
         if (code)
             *code = process.exitCode();
+        if (errText) {
+            *errText = QString::fromUtf8(process.readAllStandardError());
+            return QString::fromUtf8(process.readAllStandardOutput());
+        }
         return QString::fromUtf8(process.readAllStandardOutput() + process.readAllStandardError());
     }
 

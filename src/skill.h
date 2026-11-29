@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -29,6 +30,15 @@ QString markdown();   // the bundled SKILL.md text
 QStringList candidateBases(const QString &home);
 // Existing <base>/skills roots under `home` (used by uninstall).
 QStringList candidateRoots(const QString &home);
+
+// Every installed SKILL.md under `home`, and whether it is the bundled
+// text, an unchanged one from an earlier release, or edited by the user.
+struct Copy {
+    enum class State { Current, Outdated, Customized };
+    QString path;
+    State state = State::Current;
+};
+QList<Copy> installedCopies(const QString &home);
 
 Result install(const QString &home, bool force = false);
 Result uninstall(const QString &home);

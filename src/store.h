@@ -33,9 +33,14 @@ public:
     QString path() const { return m_path; }
 
     bool open(QString *error = nullptr);
+    // For `omaplan doctor`: opens an existing database read-only, without
+    // creating it, migrating it or switching its journal mode.
+    bool openReadOnly(QString *error = nullptr);
     void close();
     bool isOpen() const { return m_db.isOpen(); }
     int schemaVersion() const;
+    // The schema version this build writes and migrates to.
+    static int currentSchemaVersion();
     // PRAGMA data_version: the value changes only when ANOTHER connection
     // commits — own writes leave it alone. That is exactly what the GUI's
     // live polling needs to detect changes from CLI/agent processes.

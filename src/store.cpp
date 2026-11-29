@@ -97,6 +97,28 @@ bool Store::open(QString *error) {
     return true;
 }
 
+bool Store::openReadOnly(QString *error) {
+    if (m_db.isOpen())
+        return true;
+    if (!QFileInfo::exists(m_path)) {
+        if (error) *error = QStringLiteral("no database at %1").arg(m_path);
+        return false;
+    }
+    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
+    m_db.setDatabaseName(m_path);
+    m_db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=5000"));
+    if (!m_db.open()) {
+        if (error) *error = m_db.lastError().text();
+        close();
+        return false;
+    }
+    return true;
+}
+
+int Store::currentSchemaVersion() {
+    return kSchemaVersion;
+}
+
 bool Store::makePrivateDirectory(const QString &path) {
     QDir dir(path);
     if (dir.exists())

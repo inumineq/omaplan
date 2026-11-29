@@ -142,6 +142,12 @@ QJsonObject McpServer::toolList() {
           << tool(QStringLiteral("engines"),
                   QStringLiteral("The AI engines: whether each tool is installed and the model or endpoint it uses. Runs no "
                                  "engine."),
+                  {}, {}, true)
+          << tool(QStringLiteral("doctor"),
+                  QStringLiteral("Read-only health checks: the database (integrity, schema, WAL, undo history, tasks), "
+                                 "config.toml, plan.json, the AI engine's tool and the agent skill. \"ok\" is false when a "
+                                 "check found a problem; each check has a detail and a fix to tell the user. Changes "
+                                 "nothing and runs no engine."),
                   {}, {}, true);
     return {{QStringLiteral("tools"), tools}};
 }
@@ -304,6 +310,12 @@ QJsonObject McpServer::callTool(const QString &name, const QJsonObject &given) {
                                              args.value(QStringLiteral("value")).toString(), Actions::Caller::Agent));
     if (name == QLatin1String("engines"))
         return textResult(Actions::engines());
+    if (name == QLatin1String("doctor")) {
+        // A problem found is the report, not a failed call.
+        ActionResult report = m_actions->doctor();
+        report.ok = true;
+        return textResult(report);
+    }
     if (name == QLatin1String("propose") || name == QLatin1String("add")) {
         const QString text = args.value(QStringLiteral("text")).toString().trimmed();
         if (text.isEmpty())
