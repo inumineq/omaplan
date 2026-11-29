@@ -130,7 +130,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&actions, &Actions::planChanged, &planModel, &PlanModel::reload);
     planModel.reload();
     // Live: reload when another process (CLI, agent) commits to the database.
-    planModel.startLivePolling(500);
+    planModel.followExternalChanges();
 
     QQmlApplicationEngine engine;
     QObject::connect(&uiLanguage, &UiLanguage::changed, &engine, &QQmlEngine::retranslate);
@@ -139,6 +139,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("settings", &settings);
     engine.rootContext()->setContextProperty("actions", &actions);
     engine.rootContext()->setContextProperty("planModel", &planModel);
+    engine.rootContext()->setContextProperty("snapshotter", &snapshotter);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

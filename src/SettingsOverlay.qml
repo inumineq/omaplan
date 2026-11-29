@@ -145,6 +145,7 @@ Rectangle {
 
     // A small capital heading, as in the shortcut overview.
     component Heading: Text {
+        textFormat: Text.PlainText
         font.family: theme.fontFamily
         Layout.topMargin: 10
         color: theme.muted
@@ -153,6 +154,7 @@ Rectangle {
         font.letterSpacing: 1.2
     }
     component Note: Text {
+        textFormat: Text.PlainText
         font.family: theme.fontFamily
         Layout.fillWidth: true
         color: theme.muted
@@ -178,6 +180,7 @@ Rectangle {
         Component.onCompleted: textField.text = stored
         spacing: 3
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             Layout.fillWidth: true // wraps rather than widen the field past the panel
             wrapMode: Text.Wrap
@@ -229,7 +232,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(780, parent.width - 48)
         height: Math.min(content.implicitHeight + 40, parent.height - 48)
-        radius: Math.min(8, theme.radius)
+        radius: theme.radius
         color: theme.surface
         border.color: theme.accent
         MouseArea { anchors.fill: parent }
@@ -251,6 +254,7 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         text: qsTr("Settings")
                         font.weight: Font.DemiBold
@@ -259,6 +263,7 @@ Rectangle {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         text: qsTr("Esc closes")
                         color: theme.muted
@@ -322,6 +327,7 @@ Rectangle {
                                         color: card.info.ready ? theme.success : theme.danger
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         font.family: theme.fontFamily
                                         text: card.info.name
                                         color: theme.foreground
@@ -329,6 +335,7 @@ Rectangle {
                                         font.bold: true
                                     }
                                     Text {
+                                        textFormat: Text.PlainText
                                         font.family: theme.fontFamily
                                         Layout.fillWidth: true
                                         elide: Text.ElideMiddle
@@ -388,6 +395,7 @@ Rectangle {
                                     }
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     font.family: theme.fontFamily
                                     Layout.fillWidth: true
                                     visible: !!card.test && !card.test.running
@@ -479,6 +487,7 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: 12
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 Layout.preferredWidth: 180
                                 text: "“" + parent.modelData + "”"
@@ -486,6 +495,7 @@ Rectangle {
                                 font.pixelSize: Math.round(13 * theme.textScale)
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 Layout.fillWidth: true
                                 text: panel.reading(parent.modelData)
@@ -505,6 +515,7 @@ Rectangle {
                             placeholder: qsTr("e.g. friday 10")
                         }
                         Text {
+                            textFormat: Text.PlainText
                             font.family: theme.fontFamily
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignBottom
@@ -628,6 +639,7 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 10
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         Layout.fillWidth: true
                         elide: Text.ElideMiddle
@@ -644,6 +656,7 @@ Rectangle {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     Layout.fillWidth: true
                     visible: panel.problem !== ""

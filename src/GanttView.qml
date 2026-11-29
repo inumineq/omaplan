@@ -249,6 +249,7 @@ Item {
             HeaderButton { text: qsTr("Today"); keyHint: "t"; onClicked: gantt.goToday() }
             HeaderButton { text: "›"; toolTip: qsTr("Next"); keyHint: "l"; onClicked: gantt.page(1) }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.leftMargin: 10
                 text: {
@@ -292,6 +293,7 @@ Item {
                         color: parent.isToday ? Qt.alpha(theme.accent, 0.16) : theme.surface
                     }
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         x: 8
                         y: 4
@@ -306,6 +308,7 @@ Item {
                     Repeater {
                         model: gantt.dayWidth / (gantt.lastHour - gantt.firstHour) > 26 ? gantt.lastHour - gantt.firstHour : 0
                         delegate: Text {
+                            textFormat: Text.PlainText
                             font.family: theme.fontFamily
                             required property int index
                             visible: index > 0 && (gantt.dayWidth / (gantt.lastHour - gantt.firstHour) > 44 || index % 2 === 0)

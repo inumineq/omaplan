@@ -344,6 +344,35 @@ private slots:
         QCOMPARE(spy.count(), 1);
     }
 
+    // A plan.json that cannot be written is not only on stderr: the
+    // Snapshotter's error says so (for the window) until a write succeeds.
+    void snapshotterReportsAFailedWrite() {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("t.db")));
+        QVERIFY(store.open());
+        // A file where the snapshot's folder should be: no one can write there.
+        const QString blocker = dir.filePath(QStringLiteral("snap"));
+        QFile file(blocker);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        Snapshotter snapshotter(&store, blocker + QStringLiteral("/plan.json"));
+        QSignalSpy spy(&snapshotter, &Snapshotter::errorChanged);
+        Task task;
+        task.title = QStringLiteral("First");
+        QVERIFY(!store.createTask(task, QStringLiteral("gui")).isEmpty());
+        QCOMPARE(spy.size(), 1);
+        QVERIFY(snapshotter.error().contains(blocker));
+        task.title = QStringLiteral("Second");
+        QVERIFY(!store.createTask(task, QStringLiteral("gui")).isEmpty());
+        QCOMPARE(spy.size(), 1); // the same error, not announced again
+
+        QVERIFY(QFile::remove(blocker));
+        snapshotter.write();
+        QCOMPARE(spy.size(), 2);
+        QVERIFY(snapshotter.error().isEmpty());
+        QCOMPARE(readJsonFile(blocker + QStringLiteral("/plan.json")).value("tasks").toArray().size(), 2);
+    }
+
     // Atomic: the old file stays whole when a write fails, and nothing is
     // left beside it after a successful one.
     void snapshotWriteIsAtomic() {
@@ -497,6 +526,29 @@ private slots:
         QVERIFY(twelve.contains(">10:00 AM"));
         QVERIFY(twelve.contains("1:57 PM"));
         QVERIFY(!twelve.contains("data-color"));
+    }
+
+    // As web/test.mjs: a hostile plan.json cannot write markup through a
+    // date (parseWhen() keeps it out, and it is escaped as well), and the
+    // priority is written as a whole number 1 to 3, as priorityOf() in app.js.
+    void renderEscapesPriorityAndDates() {
+        const QString hostile = QStringLiteral("\" onclick=alert(1) x=\"<img src=x>");
+        const QJsonObject task{{QStringLiteral("id"), QStringLiteral("h")}, {QStringLiteral("title"), QStringLiteral("h")},
+                               {QStringLiteral("status"), QStringLiteral("todo")}, {QStringLiteral("priority"), hostile},
+                               {QStringLiteral("deadline"), hostile}, {QStringLiteral("guessed"), QJsonArray()}};
+        const QString page = Render::page(QJsonObject{{QStringLiteral("tasks"), QJsonArray{task}}}, QDate(2026, 11, 23),
+                                          QStringLiteral("en"));
+        QVERIFY(!page.isEmpty());
+        QVERIFY2(!page.contains(QStringLiteral("<img")) && !page.contains(QStringLiteral("\" onclick")), qPrintable(page));
+        QVERIFY(page.contains(QStringLiteral("data-priority=\"3\"")));
+        for (const auto &[given, written] : {std::pair{7.0, 3}, std::pair{1.2, 1}, std::pair{-4.0, 1}}) {
+            QJsonObject t = task;
+            t[QStringLiteral("priority")] = given;
+            t.remove(QStringLiteral("deadline"));
+            const QString p = Render::page(QJsonObject{{QStringLiteral("tasks"), QJsonArray{t}}}, QDate(2026, 11, 23),
+                                           QStringLiteral("en"));
+            QVERIFY2(p.contains(QStringLiteral("data-priority=\"%1\"").arg(written)), qPrintable(QString::number(given)));
+        }
     }
 
     void snapshotCarriesClockProjectColorsAndPalette() {
@@ -4530,6 +4582,39 @@ private slots:
         }
     }
 
+    // A Text or Label without textFormat guesses HTML: a task title, an
+    // agent's change or a model's answer would be drawn as markup, and an
+    // <img src=http://...> in it fetched without a click.
+    void qmlDrawsTextAsPlainText()
+    {
+        const QStringList files = QDir(repoFile("src")).entryList({"*.qml"}, QDir::Files);
+        QVERIFY(files.size() > 10);
+        static const QRegularExpression textOpen(QStringLiteral("\\b(Text|Label) \\{"));
+        for (const QString &name : files) {
+            QFile file(repoFile("src/" + name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QStringList lines = QString::fromUtf8(file.readAll()).split('\n');
+            for (int i = 0; i < lines.size(); ++i) {
+                if (!textOpen.match(lines[i]).hasMatch())
+                    continue;
+                // The element's own lines, not a nested item's.
+                int depth = 0;
+                bool plain = false;
+                for (int j = i; j < lines.size(); ++j) {
+                    const int before = depth;
+                    depth += lines[j].count('{') - lines[j].count('}');
+                    if ((j == i || before == 1) && lines[j].contains("textFormat: Text.PlainText"))
+                        plain = true;
+                    if (depth <= 0)
+                        break;
+                }
+                QVERIFY2(plain, qPrintable(name + ':' + QString::number(i + 1)
+                                           + " has a Text or Label without textFormat: Text.PlainText,"
+                                             " so untrusted text would be drawn as HTML"));
+            }
+        }
+    }
+
     void guiHelpersForTheKeyboardViews()
     {
         QTemporaryDir dir;
@@ -4595,7 +4680,7 @@ private slots:
     void dataVersionDetectsOtherConnections()
     {
         // PRAGMA data_version changes only when ANOTHER connection commits,
-        // which is what the GUI's live polling relies on.
+        // which is what the window's live view relies on.
         QTemporaryDir dir;
         Store a(dir.filePath("test.db"));
         Store b(dir.filePath("test.db"));
@@ -4623,10 +4708,11 @@ private slots:
         QCOMPARE(vb3, vb2);
     }
 
-    void planModelLivePolling()
+    void planModelFollowsOtherProcesses()
     {
-        // The GUI polls data_version: a commit from another process reloads
-        // the model and emits externalChange with the source from `changes`.
+        // A commit from another process reloads the model and emits
+        // externalChange with the source from `changes`. The database's
+        // files are watched; nothing polls.
         QTemporaryDir dir;
         Store guiStore(dir.filePath("test.db"));
         QString error;
@@ -4635,7 +4721,7 @@ private slots:
         model.reload();
         QCOMPARE(model.rowCount(), 0);
         QSignalSpy spy(&model, &PlanModel::externalChange);
-        model.startLivePolling(20);
+        model.followExternalChanges();
 
         Store cliStore(dir.filePath("test.db")); // a second process, same file
         QVERIFY(cliStore.open(&error));
@@ -4647,6 +4733,17 @@ private slots:
         QCOMPARE(model.rowCount(), 1);
         QCOMPARE(spy.first().first().toString(), QStringLiteral("cli"));
         QCOMPARE(model.data(model.index(0, 0), PlanModel::TitleRole).toString(), QStringLiteral("Fra CLI"));
+        // Settled: no timer runs more often than the day check, once a minute.
+        QTest::qWait(200);
+        for (const QTimer *timer : model.findChildren<QTimer *>())
+            QVERIFY2(!timer->isActive() || timer->interval() >= 60 * 1000, qPrintable(QString::number(timer->interval())));
+
+        // A second commit is seen the same way.
+        t.title = QStringLiteral("Fra agent");
+        QVERIFY(!cliStore.createTask(t, QStringLiteral("mcp"), &error).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 3000);
+        QCOMPARE(spy.last().first().toString(), QStringLiteral("mcp"));
+        QCOMPARE(model.rowCount(), 2);
     }
 
     void cliCommandsRunHeadlessWithGtkPlatformTheme()

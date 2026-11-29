@@ -206,6 +206,28 @@ section('overdue and deadline-only tasks follow src/task.h');
   check(ls.includes('data-group="date:' + friday + '"') && !ls.includes('data-group="no-date"'), 'a deadline-only task is listed under its deadline date, not No date');
 }
 
+section('a hostile plan.json cannot inject markup');
+{
+  // plan.json may come from anywhere: a priority is written as a number 1-3, and a date that is not one
+  // stops the page (parseStart) rather than reach data-date or datetime, where it is escaped as well.
+  const hostile = { id: 'h', title: 'h', status: 'todo', guessed: [], start: today, deadline: null,
+    priority: '1"><img src=x onerror=alert(1)>' };
+  const task = app.renderTask(hostile, en);
+  check(!task.includes('<img') && task.includes('data-priority="3"') && task.includes('>P3</span>'), 'a priority that is not a number is written as 3');
+  check(app.renderTask({ ...hostile, priority: 1.2 }, en).includes('data-priority="1"'), 'a priority is a whole number');
+  check(app.renderTask({ ...hostile, priority: 7 }, en).includes('data-priority="3"'), 'a priority above 3 is written as 3');
+  check(app.renderTask({ ...hostile, priority: undefined }, en).includes('data-priority="3"'), 'no priority is written as 3');
+  for (const render of [app.renderOverview, app.renderListByDate]) {
+    let page = '';
+    try {
+      page = render({ tasks: [{ ...hostile, priority: 2, start: null, deadline: '" onclick=alert(1) x="' }] }, today, en, '');
+    } catch (e) {
+      page = '';
+    }
+    check(!page.includes('<img') && !page.includes('" onclick'), render.name + ': a deadline that is not a date never reaches the markup unescaped');
+  }
+}
+
 section('rendering: list (by date and by project)');
 const list = app.renderListByDate(plan, en, '');
 const listProject = app.renderListByProject(plan, en, '');

@@ -160,6 +160,13 @@ function planDate(o) {
   return null;
 }
 
+// The priority as the page writes it: a whole number 1 to 3, whatever plan.json says (3 when it says nothing
+// usable), so it can go into markup as it is
+function priorityOf(o) {
+  const p = typeof o.priority === 'number' ? Math.round(o.priority) : NaN; // as QJsonValue::toDouble(3) in render.cpp
+  return Number.isFinite(p) ? Math.min(3, Math.max(1, p)) : 3;
+}
+
 function isOverdue(o, today) {
   if (o.status !== 'todo') return false;
   if (o.deadline) return o.deadline.slice(0, 10) < today;
@@ -216,12 +223,13 @@ function renderTask(o, t) {
     const fields = o.guessed.map((g) => t.guessNames[g] || g).join(', ');
     meta.push('<span class="guessed">' + esc(fill(t.guessed, { fields })) + '</span>');
   }
-  meta.push('<span class="badge badge-p' + o.priority + '">P' + o.priority + '</span>');
+  const priority = priorityOf(o);
+  meta.push('<span class="badge badge-p' + priority + '">P' + priority + '</span>');
   if (o.status === 'done') meta.push('<span class="badge badge-done">' + esc(t.done) + '</span>');
   const projectAttr = o.project ? ' data-project="' + esc(o.project) + '"' : '';
   const notes = o.notes ? '\n    <details class="notes"><summary>' + esc(t.notes) + '</summary><p>' + esc(o.notes) + '</p></details>' : '';
   return (
-    '<li class="task status-' + esc(o.status) + '" data-id="' + esc(o.id) + '" data-priority="' + o.priority + '"' + projectAttr + colorAttr(t, o) + '>\n' +
+    '<li class="task status-' + esc(o.status) + '" data-id="' + esc(o.id) + '" data-priority="' + priority + '"' + projectAttr + colorAttr(t, o) + '>\n' +
     '    <p class="task-row"><span class="' + timeClass + '">' + esc(timeText) + '</span><span class="task-title">' + esc(o.title) + '</span></p>\n' +
     '    <p class="task-meta">' + meta.join('') + '</p>' + notes + '\n' +
     '  </li>'
@@ -236,8 +244,8 @@ function renderDay(date, tasks, extraClass, badge, t) {
   const badgeHtml = badge ? '<span class="badge ' + badge.cls + '">' + esc(badge.text) + '</span>' : '';
   const body = tasks.length ? renderTaskList(tasks, t) : '    <p class="empty">' + esc(t.noTasks) + '</p>';
   return (
-    '  <section class="day' + (extraClass ? ' ' + extraClass : '') + '" data-date="' + date + '">\n' +
-    '    <h3><time datetime="' + date + '">' + esc(formatDateLong(t, date)) + '</time>' + badgeHtml + '</h3>\n' +
+    '  <section class="day' + (extraClass ? ' ' + extraClass : '') + '" data-date="' + esc(date) + '">\n' +
+    '    <h3><time datetime="' + esc(date) + '">' + esc(formatDateLong(t, date)) + '</time>' + badgeHtml + '</h3>\n' +
     body + '\n' +
     '  </section>'
   );
@@ -299,7 +307,7 @@ function renderListByDate(plan, t, active) {
   }
   const parts = [];
   for (const date of [...groups.keys()].sort()) {
-    parts.push(renderGroup('date:' + date, '<time datetime="' + date + '">' + esc(formatDateLong(t, date)) + '</time>', sortTasks(groups.get(date), t), t));
+    parts.push(renderGroup('date:' + esc(date), '<time datetime="' + esc(date) + '">' + esc(formatDateLong(t, date)) + '</time>', sortTasks(groups.get(date), t), t));
   }
   if (undated.length) {
     parts.push(renderGroup('no-date', '<span class="group-title">' + esc(t.noDate) + '</span>', sortTasks(undated, t), t));

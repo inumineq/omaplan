@@ -32,6 +32,7 @@ Item {
             Layout.maximumWidth: 860
             Layout.alignment: Qt.AlignHCenter
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 text: Fmt.capitalize(Fmt.dayLong(view.today))
                 color: theme.foreground
@@ -40,6 +41,7 @@ Item {
             }
             Item { Layout.fillWidth: true }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 text: qsTr("Week %1").arg(Fmt.isoWeek(view.today))
                 color: theme.muted
@@ -70,26 +72,39 @@ Item {
                 height: label.implicitHeight + 22
                 readonly property bool overdue: section === "overdue"
                 readonly property var day: Fmt.fromIso(section)
-                Text {
+                // Today and tomorrow also give the date, quieter. Two plain
+                // texts, so nothing in the heading is read as markup.
+                Row {
                     id: label
-                    font.family: theme.fontFamily
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 6
                     anchors.left: parent.left
                     anchors.leftMargin: 4
-                    textFormat: Text.StyledText
-                    font.pixelSize: Math.round(13 * theme.textScale)
-                    font.bold: true
-                    color: header.overdue ? theme.danger : theme.accentText
-                    text: {
-                        if (header.overdue)
-                            return qsTr("Overdue")
-                        if (header.section === "none")
-                            return qsTr("No date")
-                        const rel = Fmt.relativeDay(header.day, view.today)
-                        const n = Fmt.daysBetween(view.today, header.day)
-                        return n <= 1 ? rel + "  <font color='" + theme.muted + "'>" + Fmt.dayLong(header.day) + "</font>"
-                                      : rel
+                    spacing: Math.round(12 * theme.textScale)
+                    Text {
+                        font.family: theme.fontFamily
+                        textFormat: Text.PlainText
+                        font.pixelSize: Math.round(13 * theme.textScale)
+                        font.bold: true
+                        color: header.overdue ? theme.danger : theme.accentText
+                        text: {
+                            void Fmt.lang // Fmt's words follow a language switch
+                            if (header.overdue)
+                                return qsTr("Overdue")
+                            if (header.section === "none")
+                                return qsTr("No date")
+                            return Fmt.relativeDay(header.day, view.today)
+                        }
+                    }
+                    Text {
+                        font.family: theme.fontFamily
+                        textFormat: Text.PlainText
+                        font.pixelSize: Math.round(13 * theme.textScale)
+                        font.bold: true
+                        color: theme.muted
+                        visible: text !== ""
+                        text: header.overdue || header.section === "none" || Fmt.daysBetween(view.today, header.day) > 1
+                              ? "" : Fmt.dayLong(header.day)
                     }
                 }
                 Rectangle {

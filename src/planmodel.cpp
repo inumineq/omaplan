@@ -1,5 +1,6 @@
 #include "planmodel.h"
 
+#include <QFileInfo>
 #include <QQmlEngine>
 #include <QTimer>
 #include <QUrl>
@@ -46,20 +47,38 @@ void PlanModel::setStoreError(const QString &error) {
     reload();
 }
 
-void PlanModel::startLivePolling(int intervalMs) {
-    if (!m_liveTimer) {
-        m_liveTimer = new QTimer(this);
-        m_liveTimer->setInterval(intervalMs);
-        connect(m_liveTimer, &QTimer::timeout, this, &PlanModel::pollExternalChanges);
-    }
+void PlanModel::followExternalChanges() {
     bool ok = false;
     m_lastDataVersion = m_store->dataVersion(&ok);
     if (!ok)
         m_lastDataVersion = -1;
-    m_liveTimer->start();
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(50);
+    connect(&m_settle, &QTimer::timeout, this, &PlanModel::checkExternalChanges);
+    // Another process's commit appends to the -wal file (a checkpoint writes
+    // the database itself); the folder tells when either is created, replaced
+    // or removed, which drops it from the watch, so it is armed again.
+    const auto changed = [this] {
+        watchDatabase();
+        m_settle.start();
+    };
+    connect(&m_databaseWatcher, &QFileSystemWatcher::fileChanged, this, changed);
+    connect(&m_databaseWatcher, &QFileSystemWatcher::directoryChanged, this, changed);
+    watchDatabase();
 }
 
-void PlanModel::pollExternalChanges() {
+void PlanModel::watchDatabase() {
+    const QString database = m_store->path();
+    if (database.isEmpty() || database == QLatin1String(":memory:"))
+        return;
+    const QString path = QFileInfo(database).absoluteFilePath();
+    const QStringList watched = m_databaseWatcher.files() + m_databaseWatcher.directories();
+    for (const QString &candidate : {QFileInfo(path).absolutePath(), path, path + QStringLiteral("-wal")})
+        if (!watched.contains(candidate) && QFileInfo::exists(candidate))
+            m_databaseWatcher.addPath(candidate);
+}
+
+void PlanModel::checkExternalChanges() {
     bool ok = false;
     const int version = m_store->dataVersion(&ok);
     if (!ok || version == m_lastDataVersion)
