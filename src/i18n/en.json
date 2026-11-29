@@ -13,6 +13,7 @@
     "one": "%n task",
     "other": "%n tasks"
   },
+  "'%1' is not a model name.": "'%1' is not a model name.",
   "'%1' was not found on PATH": "'%1' was not found on PATH",
   "(Omarchy's)": "(Omarchy's)",
   "(default)": "(default)",

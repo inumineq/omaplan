@@ -232,6 +232,14 @@ std::unique_ptr<AiEngine> createEngine(const QString &id, const QString &modelOv
             *error = QObject::tr("Unknown engine '%1'. Choose vibe, claude, local or command.").arg(id);
         return nullptr;
     }
+    // The model goes on the engine's command line; config set checks it,
+    // but config.toml can be edited by hand and --model comes as is.
+    const QString model = engine->modelInfo();
+    if (!model.isEmpty() && !ConfigKeys::isModelName(model)) {
+        if (error)
+            *error = QObject::tr("'%1' is not a model name.").arg(model);
+        return nullptr;
+    }
     engine->setTimeoutMs(config.timeoutSeconds * 1000);
     return engine;
 }

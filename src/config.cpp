@@ -338,6 +338,11 @@ bool hasControlCharacter(const QString &text) {
     return false;
 }
 
+bool isModelName(const QString &value) {
+    static const QRegularExpression name(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"));
+    return name.match(value).hasMatch();
+}
+
 QString validate(const ConfigKey &key, const QString &value) {
     // A line break would split the line in the file into new keys.
     if (hasControlCharacter(value))
@@ -368,6 +373,9 @@ QString validate(const ConfigKey &key, const QString &value) {
         if (!code.match(value).hasMatch())
             return QStringLiteral("language must be a two-letter code such as da or en");
     }
+    if (key.key == QLatin1String("model") && !isModelName(value))
+        return QStringLiteral("%1 must be a model name: letters, digits and . _ : / @ -, not starting with a "
+                              "symbol, at most 100 characters").arg(key.name);
     if (key.section == QLatin1String("projects") && !isPaletteSlot(value))
         return QStringLiteral("a project colour must be a palette slot: %1").arg(paletteSlots().join(QStringLiteral(", ")));
     return {};

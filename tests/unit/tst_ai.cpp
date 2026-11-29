@@ -1387,6 +1387,10 @@ private slots:
             QVERIFY(overridden != nullptr);
             QCOMPARE(overridden->modelInfo(), QStringLiteral("other-choice"));
 
+            // A model that would read as an option never reaches the CLI.
+            QVERIFY(createEngine(QStringLiteral("claude"), QStringLiteral("--tools=Bash"), {}, &error) == nullptr);
+            QVERIFY2(error.contains(QStringLiteral("--tools=Bash")), qPrintable(error));
+
             // Unknown id: nullptr + clear error.
             QVERIFY(createEngine(QStringLiteral("nej"), {}, {}, &error) == nullptr);
             QVERIFY2(error.contains(QStringLiteral("Unknown engine")), qPrintable(error));

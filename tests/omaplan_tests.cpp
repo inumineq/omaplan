@@ -3171,6 +3171,15 @@ private slots:
         QVERIFY(ConfigKeys::find("engine.compare", &key));
         QVERIFY(ConfigKeys::validate(key, "vibe, local").isEmpty());
         QVERIFY(!ConfigKeys::validate(key, "vibe").isEmpty());
+        // A model name goes to the engine's command line: never an option.
+        for (const char *name : {"engine.vibe.model", "engine.claude.model", "engine.local.model"}) {
+            QVERIFY(ConfigKeys::find(name, &key));
+            for (const char *good : {"sonnet", "claude-opus-4-1", "llama3.1:8b", "hf.co/org/model@v2"})
+                QVERIFY2(ConfigKeys::validate(key, good).isEmpty(), good);
+            for (const char *bad : {"--tools=Bash", "-p", "a b", ".hidden"})
+                QVERIFY2(!ConfigKeys::validate(key, bad).isEmpty(), bad);
+            QVERIFY(!ConfigKeys::validate(key, QString(101, QLatin1Char('m'))).isEmpty());
+        }
         QVERIFY(ConfigKeys::find("projects.Client A", &key));
         QCOMPARE(key.key, QStringLiteral("Client A"));
         QVERIFY(ConfigKeys::validate(key, "bright_magenta").isEmpty());

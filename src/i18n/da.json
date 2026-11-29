@@ -13,6 +13,7 @@
     "one": "%n opgave",
     "other": "%n opgaver"
   },
+  "'%1' is not a model name.": "'%1' er ikke et modelnavn.",
   "'%1' was not found on PATH": "'%1' blev ikke fundet på PATH",
   "(Omarchy's)": "(Omarchys)",
   "(default)": "(standard)",
