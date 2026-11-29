@@ -1793,6 +1793,11 @@ private slots:
                                                       QStringLiteral("--status"), QStringLiteral("todo"), QStringLiteral("--json")}, &err, &code);
         QCOMPARE(code, 0);
         QCOMPARE(filtered["tasks"].toArray().size(), 1);
+        // A status the store never holds is an error, as over MCP, not an
+        // empty list.
+        QCOMPARE(cli(store, {QStringLiteral("list"), QStringLiteral("--status"), QStringLiteral("open")}, &out, &err), 1);
+        QVERIFY2(err.contains(QStringLiteral("todo")), qPrintable(err));
+        err.clear();
 
         // projects and summary work over --json.
         QCOMPARE(cli(store, {QStringLiteral("projects"), QStringLiteral("--json")}, &out, &err), 0);

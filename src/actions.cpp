@@ -656,6 +656,10 @@ QJsonObject Actions::guiApprove(const QJsonObject &proposalJson, const QString &
 }
 
 ActionResult Actions::list(const ListFilter &filter) {
+    bool statusOk = false;
+    Task::statusFromString(filter.status, &statusOk);
+    if (!statusOk)
+        return {false, QCoreApplication::translate("Actions", "status must be todo or done"), {}, {}};
     if (filter.hasFrom && filter.hasTo && filter.from > filter.to)
         return {false, tr("The from date %1 is after the to date %2").arg(filter.from.toString(Qt::ISODate),
                                                                        filter.to.toString(Qt::ISODate)), {}, {}};
