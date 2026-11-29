@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <algorithm>
 
+#include "recurrence.h"
+
 // One task in the plan. Dates and times are local time; a value without a
 // time keeps hasTime false, so "Friday" and "Friday 09:00" stay distinct.
 struct Task {
@@ -25,6 +27,7 @@ struct Task {
     bool deadlineHasTime = false;
     QStringList guesses;         // field names the AI guessed, e.g. "start"
     QString captureId;           // id of the capture this task came from
+    Repeat repeat;               // a repeat rule (ADR 0007); the task is its current occurrence
     QDateTime created;
     QDateTime modified;
 
@@ -50,6 +53,27 @@ struct Task {
     // rules, so callers taking new input validate themselves.
     static Task fromJson(const QJsonObject &json, bool *ok = nullptr);
 };
+
+// The date a repeating task's series stands on: its start, else its
+// deadline; invalid for a task with neither (which may not repeat).
+QDate seriesDate(const Task &task);
+
+// One later occurrence of a repeating task. The start keeps the task's wall
+// time and the deadline its distance from the start, in days.
+struct Occurrence {
+    QDate date;          // the series date (start, else deadline)
+    QDateTime start;     // invalid when the task has no start
+    QDateTime deadline;  // invalid when the task has none
+    int index = 0;       // 1 = the first after the task itself
+    bool shifted = false; // a time fell in a daylight saving gap and moved to its end
+};
+
+// The occurrences of the task's rule after the task itself whose date lies
+// in [from, to] (an invalid bound is open), in date order, at most `limit`.
+// The task's own date is never one of them, and UNTIL and COUNT end the
+// series. The one place Omaplan does repeat arithmetic: completing a task,
+// the window's ghost occurrences and the calendar feed all call it.
+QList<Occurrence> occurrences(const Task &task, const QDate &from, const QDate &to, int limit = 1000);
 
 // The date a task counts as for lists, filters and summaries: its start, else
 // its deadline, else the day it was created.

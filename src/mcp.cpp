@@ -49,6 +49,14 @@ static QJsonObject taskFields() {
                                                  {QStringLiteral("minimum"), 0},
                                                  {QStringLiteral("description"), QStringLiteral("Duration in minutes.")}}},
         {QStringLiteral("deadline"), prop(QStringLiteral("string"), QStringLiteral("Deadline, separate from start. ") + date)},
+        {QStringLiteral("repeat"),
+         prop(QStringLiteral("string"),
+              QStringLiteral("Repeat rule; needs a start or a deadline. Words in English or Danish (\"every thursday\", "
+                             "\"daily\", \"every 2 weeks on monday\", \"monthly until 2027-03-01\", \"weekly 5 times\", "
+                             "\"hver torsdag\") or an RRULE subset: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, INTERVAL, BYDAY "
+                             "(weekly), BYMONTHDAY, BYMONTH (yearly), WKST, UNTIL (a date) or COUNT, e.g. "
+                             "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130. The task is the current occurrence; one task with a "
+                             "rule, never one task per occurrence. Empty clears it."))},
     };
 }
 
@@ -101,8 +109,14 @@ QJsonObject McpServer::toolList() {
                   {{QStringLiteral("id"), id.value(QStringLiteral("id"))},
                    {QStringLiteral("when"), prop(QStringLiteral("string"), QStringLiteral("New start, e.g. \"tuesday at 14:00\" or 2026-12-01."))}},
                   {QStringLiteral("id"), QStringLiteral("when")})
-          << tool(QStringLiteral("done"), QStringLiteral("Mark a task done."), id, {QStringLiteral("id")})
-          << tool(QStringLiteral("undone"), QStringLiteral("Mark a task not done."), id, {QStringLiteral("id")})
+          << tool(QStringLiteral("done"), QStringLiteral("Mark a task done. On a repeating task this also creates the "
+                                                         "next occurrence (the first after its date that is not in the "
+                                                         "past), returned as \"next\" (null when the series ended); one "
+                                                         "undo takes both back."),
+                  id, {QStringLiteral("id")})
+          << tool(QStringLiteral("undone"), QStringLiteral("Mark a task not done. A done occurrence of a repeating task "
+                                                           "reopens alone; its successor keeps the rule."),
+                  id, {QStringLiteral("id")})
           << tool(QStringLiteral("rm"), QStringLiteral("Delete a task (undo brings it back)."), id, {QStringLiteral("id")})
           << tool(QStringLiteral("undo"), QStringLiteral("Undo the newest change, whoever made it (GUI, CLI or MCP)."), {})
           << tool(QStringLiteral("redo"), QStringLiteral("Redo the newest undo."), {})

@@ -8,6 +8,22 @@
 
 struct AppConfig;
 
+// The part a word plays in a repeat rule said in words ("every other
+// thursday until 30 november", "hver anden torsdag indtil 30. november").
+enum class RepeatWord {
+    None,
+    Every,    // "every", "hver"
+    Other,    // "other", "anden": every second
+    Daily,    // "daily", "day", "dagligt", "dag"
+    Weekly,
+    Monthly,
+    Yearly,
+    Weekdays, // "weekdays", "hverdage": Monday to Friday
+    Until,    // "until", "indtil": the end date follows
+    Times,    // "times", "gange": the number before it is a count
+    Filler,   // "on", "and", "om", "og": carries nothing
+};
+
 // How dates and times are written in a language: the order of day and month
 // in "12/11", whether "12.12" is a time or a date, the first day of the week
 // and the clock. Each DateWords carries its language's convention; [dates]
@@ -90,6 +106,11 @@ struct DateWords {
     // an hour BEFORE three; "half past three" (English) is 15:30.
     QHash<QString, int> numberWords;
     QHash<QString, int> clockPhrases; // phrase -> minutes relative to the hour
+
+    // Repeat rules in words (Actions::parseRepeat): each word's part, and
+    // the endings a weekday takes after "every" ("thursdays", "torsdagen").
+    QHash<QString, RepeatWord> repeatWords;
+    QStringList weekdayEndings;
 };
 
 // Every language the parser understands, Danish first.
@@ -118,4 +139,8 @@ QStringList todayPhrases();
 // Regex alternatives of every clock phrase, longest first.
 QString clockPhrasePattern();
 int clockPhraseOffset(const QString &phrase);
+// The part `word` plays in a repeat rule in words; None when it has none.
+RepeatWord repeatWord(const QString &word);
+// A weekday, also with an ending ("thursdays", "torsdagen"); 0 when none.
+int repeatWeekday(const QString &word);
 } // namespace DateVocabulary

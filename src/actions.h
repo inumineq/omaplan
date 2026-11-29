@@ -53,7 +53,12 @@ public:
     // `move <id> <when>` from the CLI and MCP: `when` as text; without a time
     // in it the task keeps its own ("move <id> monday" keeps 14:00).
     ActionResult moveTo(const QString &id, const QString &when, const QString &source);
-    ActionResult setDone(const QString &id, bool done, const QString &source);
+    // Done on a repeating task also creates its next occurrence (a new task
+    // with the rule), in one batch, so one undo takes both back. The next
+    // one is the first after the task's own date that is not before
+    // `today` (invalid = the current date): occurrences missed while it was
+    // overdue are skipped, never created as a backlog. Undone only reopens.
+    ActionResult setDone(const QString &id, bool done, const QString &source, const QDate &today = {});
     ActionResult remove(const QString &id, const QString &source);
     // Inverts the newest change that no undo has inverted yet, so undo works
     // across processes (GUI, CLI, MCP share the database).
@@ -95,9 +100,14 @@ public:
                               QString *error = nullptr, DateReading reading = DateReading::Upcoming);
     // A --from/--to date (DateReading::InPeriod), without the time.
     static bool parseFilterDate(const QString &text, const QDate &today, QDate *out, QString *error);
+    // A repeat rule as RRULE text ("FREQ=WEEKLY;BYDAY=TH") or in words, in
+    // any language datewords knows: "every thursday", "hver anden uge",
+    // "daily", "every 2 weeks on monday", "monthly until 2027-03-01",
+    // "weekly 5 times" (actions_repeat.cpp). `today` reads the until date.
+    static bool parseRepeat(const QString &text, const QDate &today, Recurrence *out, QString *error);
 
     // Task fields by their CLI/MCP names (title, notes, project, priority,
-    // start, duration, deadline, status), as text: dates take everything
+    // start, duration, deadline, status, repeat), as text: dates take everything
     // parseDateTime accepts, an empty value clears a field. Shared by the
     // CLI, the MCP server and the window, so all accept exactly the same
     // input. The Danish names of 0.1 (titel, noter, projekt,

@@ -30,6 +30,21 @@ from.
   text, e.g. "tomorrow", "friday 12", "next week", or Danish "i morgen").
   Give it a time when the user names one: a reminder comes at the start time.
 
+## Repeating tasks
+
+A repeating task is one task with a rule, never one task per occurrence:
+"newsletter every Thursday until Christmas" is
+`omaplan new --title Newsletter --start thursday --repeat "every thursday until 2026-12-24"`
+(or `omaplan add` with the user's words). The task is the current
+occurrence; `omaplan done <id>` marks it done and creates the next one, which
+the answer names (`next` in `--json`, null when the series ended).
+Occurrences missed while it was overdue are skipped. `--repeat` takes words
+in English or Danish ("daily", "every 2 weeks on monday", "monthly until
+2027-03-01", "weekly 5 times", "hver torsdag") or an RRULE subset
+(`FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130`); a rule needs a start or a
+deadline, and `--repeat ""` removes it. `omaplan rm` deletes the task and
+with it the rule.
+
 ## Reminders
 
 Omaplan only notifies when the user has turned reminders on. Check with
@@ -52,7 +67,8 @@ language.
 - `omaplan add "write blog post friday at 14:30, 30 min, project Blog"` — an
   AI engine proposes tasks from free text. **Show the proposal first; only
   add `--yes` when the user has explicitly asked you to save directly.**
-- `omaplan new --title "Buy milk" --start tomorrow` — create directly.
+- `omaplan new --title "Buy milk" --start tomorrow` — create directly;
+  `--repeat "every friday"` makes it repeat (see Repeating tasks).
 - `omaplan list [--today | --week | --from D --to D] [--project P] [--status todo|done] --json`
 - `omaplan show <id>`, `omaplan edit <id> --deadline friday`,
   `omaplan move <id> "tuesday at 14:00"`, `omaplan done <id>`, `omaplan rm <id>`

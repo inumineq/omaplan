@@ -45,6 +45,14 @@ static QString startText(const Task &task) {
     return dateTimeText(task.start, task.startHasTime);
 }
 
+// "Every Thursday until 30 November", or that the rule is one this build
+// cannot read.
+static QString repeatSentence(const Repeat &repeat) {
+    if (const auto *rule = std::get_if<Recurrence>(&repeat))
+        return rule->describe(QDate::currentDate());
+    return QCoreApplication::translate("Actions", "repeats (unsupported rule)");
+}
+
 // effectiveDate() lives in task.h so models and actions share it.
 
 ActionResult Actions::create(const Task &task, const QString &source) {
@@ -171,19 +179,76 @@ ActionResult Actions::moveTo(const QString &id, const QString &whenText, const Q
     });
 }
 
-ActionResult Actions::setDone(const QString &id, bool done, const QString &source) {
+ActionResult Actions::setDone(const QString &id, bool done, const QString &source, const QDate &givenToday) {
     return locked([&]() -> ActionResult {
         QString error;
         Task task;
         if (!m_store->task(id, &task, &error))
             return {false, error, {}, {}};
+        const auto *rule = std::get_if<Recurrence>(&task.repeat);
+        const bool repeats = done && rule && task.status == Task::Status::Todo;
         task.status = done ? Task::Status::Done : Task::Status::Todo;
-        if (!m_store->updateTask(task, source, &error))
-            return {false, error, {}, {}};
         QJsonObject payload;
-        payload["task"] = task.toJson();
-        return {true, {}, done ? tr("Marked done: %1").arg(task.title)
-                               : tr("Marked undone: %1").arg(task.title), payload};
+        if (!repeats) {
+            if (!m_store->updateTask(task, source, &error))
+                return {false, error, {}, {}};
+            payload["task"] = task.toJson();
+            return {true, {}, done ? tr("Marked done: %1").arg(task.title)
+                                   : tr("Marked undone: %1").arg(task.title), payload};
+        }
+
+        // The rule moves on to the next occurrence: the done task keeps none,
+        // so a series is only ever on its one open task (and the calendar
+        // feed never shows two series), and undone reopens just this one.
+        const QDate today = givenToday.isValid() ? givenToday : QDate::currentDate();
+        const QList<Occurrence> next =
+            occurrences(task, std::max(seriesDate(task).addDays(1), today), QDate(), 1);
+        Task finished = task;
+        finished.repeat = std::monostate{};
+        m_store->setBatch(next.isEmpty() ? QString() : Task::newId());
+        const auto fail = [&] {
+            m_store->setBatch({});
+            return ActionResult{false, error, {}, {}};
+        };
+        if (!m_store->updateTask(finished, source, &error))
+            return fail();
+        payload["task"] = finished.toJson();
+        QString text = tr("Marked done: %1").arg(task.title);
+        if (next.isEmpty()) {
+            payload["next"] = QJsonValue::Null;
+            text += QLatin1Char('\n') + tr("The series has ended.");
+        } else {
+            const Occurrence &o = next.first();
+            Task successor = task;
+            successor.id = Task::newId();
+            successor.status = Task::Status::Todo;
+            successor.start = o.start;
+            successor.deadline = o.deadline;
+            // Its dates are computed, not guessed; the other guesses stand.
+            successor.guesses.removeAll(QStringLiteral("start"));
+            successor.guesses.removeAll(QStringLiteral("deadline"));
+            Recurrence carried = rule->pinnedTo(seriesDate(task));
+            // COUNT counts the skipped occurrences too: they were the series'.
+            if (auto *count = std::get_if<Recurrence::Count>(&carried.end))
+                count->occurrences -= o.index;
+            successor.repeat = carried;
+            successor.created = successor.modified = QDateTime::currentDateTime();
+            // insertTask, not createTask: the copy keeps fields an older build
+            // allowed, as editing the task itself would.
+            if (!m_store->insertTask(successor, &error)
+                || !m_store->logChange(source, QStringLiteral("create"), successor.id, nullptr, &successor, 0, &error))
+                return fail();
+            payload["next"] = successor.toJson();
+            payload["skipped"] = o.index - 1;
+            const Task &s = successor;
+            text += QLatin1Char('\n')
+                    + tr("Next: %1 on %2").arg(s.id, s.start.isValid() ? startText(s)
+                                                                       : dateTimeText(s.deadline, s.deadlineHasTime));
+            if (o.index > 1)
+                text += QLatin1Char(' ') + tr("(skipped %n past occurrences)", nullptr, o.index - 1);
+        }
+        m_store->setBatch({});
+        return {true, {}, text, payload};
     });
 }
 
@@ -742,6 +807,8 @@ ActionResult Actions::list(const ListFilter &filter) {
         array.append(task.toJson());
         QString line = QStringLiteral("%1  %2  %3  %4")
                            .arg(task.id, startText(task), Task::statusToString(task.status), task.title);
+        if (hasRepeat(task.repeat))
+            line += QStringLiteral("  ") + tr("(repeats)");
         if (inPeriod && overdue) {
             overdueIds.append(task.id);
             line += QStringLiteral("  ") + tr("(overdue)");
@@ -781,6 +848,8 @@ ActionResult Actions::show(const QString &id) {
         lines << tr("duration: %1 min").arg(task.durationMinutes);
     if (task.deadline.isValid())
         lines << tr("deadline: %1").arg(dateTimeText(task.deadline, task.deadlineHasTime));
+    if (hasRepeat(task.repeat))
+        lines << tr("repeat: %1").arg(repeatSentence(task.repeat));
     if (!task.guesses.isEmpty())
         lines << tr("guessed fields: %1").arg(task.guesses.join(QLatin1String(", ")));
     return {true, {}, lines.join(QLatin1Char('\n')), payload};
@@ -887,6 +956,14 @@ static bool dateField(const QString &key, const QString &text, QDateTime *when, 
     return true;
 }
 
+static bool repeatField(const QString &text, Recurrence *rule, QString *error) {
+    QString why;
+    if (Actions::parseRepeat(text, QDate::currentDate(), rule, &why))
+        return true;
+    *error = QCoreApplication::translate("Actions", "%1: %2").arg(QStringLiteral("repeat"), why);
+    return false;
+}
+
 // A number field must be a whole number; "1h" or "high" is an error instead
 // of silently becoming 0.
 // An empty value clears the field to `emptyValue`, like every other field.
@@ -911,7 +988,8 @@ static bool intField(const Actions::Fields &fields, const QString &key, int *out
 static const QStringList &knownFields() {
     static const QStringList keys = {
         QStringLiteral("title"), QStringLiteral("notes"), QStringLiteral("project"), QStringLiteral("priority"),
-        QStringLiteral("start"), QStringLiteral("duration"), QStringLiteral("deadline"), QStringLiteral("status")};
+        QStringLiteral("start"), QStringLiteral("duration"), QStringLiteral("deadline"), QStringLiteral("status"),
+        QStringLiteral("repeat")};
     return keys;
 }
 
@@ -961,6 +1039,12 @@ bool Actions::taskFromFields(const Fields &given, Task *task, QString *error) {
             return false;
         }
     }
+    if (!fields.value(QStringLiteral("repeat")).trimmed().isEmpty()) {
+        Recurrence rule;
+        if (!repeatField(fields.value(QStringLiteral("repeat")), &rule, error))
+            return false;
+        task->repeat = rule;
+    }
     return dateField(QStringLiteral("start"), fields.value(QStringLiteral("start")), &task->start,
                      &task->startHasTime, error)
            && dateField(QStringLiteral("deadline"), fields.value(QStringLiteral("deadline")), &task->deadline,
@@ -999,6 +1083,14 @@ bool Actions::patchFromFields(const Fields &given, QJsonObject *patch, QString *
         (*patch)[key + QStringLiteral("_has_time")] = hasTime;
         return true;
     };
+    if (fields.contains(QStringLiteral("repeat"))) {
+        // The canonical text; an empty value clears the rule.
+        Recurrence rule;
+        const QString text = fields.value(QStringLiteral("repeat"));
+        if (!text.trimmed().isEmpty() && !repeatField(text, &rule, error))
+            return false;
+        (*patch)["repeat"] = text.trimmed().isEmpty() ? QString() : rule.toRule();
+    }
     return setDate(QStringLiteral("start"), QStringLiteral("start"))
            && setDate(QStringLiteral("deadline"), QStringLiteral("deadline"));
 }

@@ -75,6 +75,16 @@ QString Task::validate(const Task *stored) const {
                 return QCoreApplication::translate("Task", "unknown guessed field: %1").arg(guess);
     if (!kept(&Task::captureId, *this) && !captureId.isEmpty() && QUuid(captureId).isNull())
         return QCoreApplication::translate("Task", "capture id is not a UUID: %1").arg(captureId);
+    // A rule this build cannot read may stay (it came from a newer one),
+    // but it is never written anew.
+    if (const auto *unsupported = std::get_if<UnsupportedRule>(&repeat); unsupported && !kept(&Task::repeat, *this)) {
+        Recurrence ignored;
+        QString why;
+        Recurrence::fromRule(unsupported->text, &ignored, &why);
+        return why;
+    }
+    if (hasRepeat(repeat) && !seriesDate(*this).isValid())
+        return QCoreApplication::translate("Task", "a repeat rule needs a start or a deadline");
     return {};
 }
 
@@ -101,6 +111,36 @@ static QDateTime fromIso(const QString &text, bool hasTime) {
     return dateTime;
 }
 
+// The rule as --json and MCP show it: its text plus each part typed, so an
+// agent need not parse RRULE. Null without a rule; a rule this build cannot
+// read has only its text and "supported": false.
+static QJsonValue repeatJson(const Repeat &repeat) {
+    if (const auto *kept = std::get_if<UnsupportedRule>(&repeat))
+        return QJsonObject{{"rule", kept->text}, {"supported", false}};
+    const auto *rule = std::get_if<Recurrence>(&repeat);
+    if (!rule)
+        return QJsonValue::Null;
+    static const char *const frequencies[] = {"daily", "weekly", "monthly", "yearly"};
+    static const char *const days[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
+    QJsonArray weekdays;
+    for (int d = 1; d <= 7; ++d)
+        if (rule->hasWeekday(d))
+            weekdays.append(QLatin1String(days[d - 1]));
+    const auto *until = std::get_if<Recurrence::Until>(&rule->end);
+    const auto *count = std::get_if<Recurrence::Count>(&rule->end);
+    return QJsonObject{
+        {"rule", rule->toRule()},
+        {"supported", true},
+        {"frequency", QLatin1String(frequencies[int(rule->frequency)])},
+        {"interval", rule->interval},
+        {"weekdays", weekdays},
+        {"month_day", rule->monthDay ? QJsonValue(rule->monthDay) : QJsonValue()},
+        {"month", rule->month ? QJsonValue(rule->month) : QJsonValue()},
+        {"until", until ? QJsonValue(until->last.toString(Qt::ISODate)) : QJsonValue()},
+        {"count", count ? QJsonValue(count->occurrences) : QJsonValue()},
+    };
+}
+
 QJsonObject Task::toJson() const {
     QJsonArray guessArray;
     for (const QString &guess : guesses)
@@ -120,6 +160,7 @@ QJsonObject Task::toJson() const {
     json["deadline_has_time"] = deadlineHasTime;
     json["guessed"] = guessArray;
     json["capture_id"] = captureId;
+    json["repeat"] = repeatJson(repeat);
     json["created"] = toIso(created, true);
     json["modified"] = toIso(modified, true);
     return json;
@@ -159,6 +200,10 @@ Task Task::fromJson(const QJsonObject &json, bool *ok) {
     for (const auto &value : guessArray)
         task.guesses.append(value.toString());
     task.captureId = json["capture_id"].toString();
+    // The typed object, or (a patch) the rule text alone; history from
+    // before 0.4 has neither.
+    const QJsonValue repeat = json["repeat"];
+    task.repeat = repeatFromText(repeat.isObject() ? repeat.toObject().value("rule").toString() : repeat.toString());
     task.created = fromIso(json["created"].toString(), true);
     task.modified = fromIso(json["modified"].toString(), true);
 

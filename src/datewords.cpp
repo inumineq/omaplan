@@ -37,6 +37,24 @@ static DateWords danish() {
                      {QStringLiteral("tolv"), 12}};
     w.clockPhrases = {{QStringLiteral("halv"), -30}, {QStringLiteral("kvart i"), -15},
                       {QStringLiteral("kvart over"), 15}};
+    w.repeatWords = {
+        {QStringLiteral("hver"), RepeatWord::Every},          {QStringLiteral("hvert"), RepeatWord::Every},
+        {QStringLiteral("anden"), RepeatWord::Other},         {QStringLiteral("andet"), RepeatWord::Other},
+        {QStringLiteral("dagligt"), RepeatWord::Daily},       {QStringLiteral("daglig"), RepeatWord::Daily},
+        {QStringLiteral("dag"), RepeatWord::Daily},           {QStringLiteral("dage"), RepeatWord::Daily},
+        {QStringLiteral("ugentligt"), RepeatWord::Weekly},    {QStringLiteral("ugentlig"), RepeatWord::Weekly},
+        {QStringLiteral("uge"), RepeatWord::Weekly},          {QStringLiteral("uger"), RepeatWord::Weekly},
+        {QStringLiteral("månedligt"), RepeatWord::Monthly},   {QStringLiteral("månedlig"), RepeatWord::Monthly},
+        {QStringLiteral("måned"), RepeatWord::Monthly},       {QStringLiteral("måneder"), RepeatWord::Monthly},
+        {QStringLiteral("årligt"), RepeatWord::Yearly},       {QStringLiteral("årlig"), RepeatWord::Yearly},
+        {QStringLiteral("år"), RepeatWord::Yearly},
+        {QStringLiteral("hverdag"), RepeatWord::Weekdays},    {QStringLiteral("hverdage"), RepeatWord::Weekdays},
+        {QStringLiteral("indtil"), RepeatWord::Until},        {QStringLiteral("til"), RepeatWord::Until},
+        {QStringLiteral("gange"), RepeatWord::Times},         {QStringLiteral("gang"), RepeatWord::Times},
+        {QStringLiteral("om"), RepeatWord::Filler},           {QStringLiteral("på"), RepeatWord::Filler},
+        {QStringLiteral("og"), RepeatWord::Filler},
+    };
+    w.weekdayEndings = {QStringLiteral("en"), QStringLiteral("e")};
     return w;
 }
 
@@ -74,6 +92,23 @@ static DateWords english() {
                      {QStringLiteral("ten"), 10},  {QStringLiteral("eleven"), 11}, {QStringLiteral("twelve"), 12}};
     w.clockPhrases = {{QStringLiteral("quarter to"), -15}, {QStringLiteral("quarter past"), 15},
                       {QStringLiteral("half past"), 30}};
+    w.repeatWords = {
+        {QStringLiteral("every"), RepeatWord::Every},       {QStringLiteral("each"), RepeatWord::Every},
+        {QStringLiteral("other"), RepeatWord::Other},
+        {QStringLiteral("daily"), RepeatWord::Daily},       {QStringLiteral("day"), RepeatWord::Daily},
+        {QStringLiteral("days"), RepeatWord::Daily},
+        {QStringLiteral("weekly"), RepeatWord::Weekly},     {QStringLiteral("week"), RepeatWord::Weekly},
+        {QStringLiteral("weeks"), RepeatWord::Weekly},
+        {QStringLiteral("monthly"), RepeatWord::Monthly},   {QStringLiteral("month"), RepeatWord::Monthly},
+        {QStringLiteral("months"), RepeatWord::Monthly},
+        {QStringLiteral("yearly"), RepeatWord::Yearly},     {QStringLiteral("annually"), RepeatWord::Yearly},
+        {QStringLiteral("year"), RepeatWord::Yearly},       {QStringLiteral("years"), RepeatWord::Yearly},
+        {QStringLiteral("weekday"), RepeatWord::Weekdays},  {QStringLiteral("weekdays"), RepeatWord::Weekdays},
+        {QStringLiteral("until"), RepeatWord::Until},       {QStringLiteral("through"), RepeatWord::Until},
+        {QStringLiteral("times"), RepeatWord::Times},
+        {QStringLiteral("on"), RepeatWord::Filler},         {QStringLiteral("and"), RepeatWord::Filler},
+    };
+    w.weekdayEndings = {QStringLiteral("s")};
     return w;
 }
 
@@ -197,6 +232,24 @@ int clockPhraseOffset(const QString &phrase) {
     for (const DateWords &w : dateLanguages())
         if (w.clockPhrases.contains(phrase))
             return w.clockPhrases.value(phrase);
+    return 0;
+}
+
+RepeatWord repeatWord(const QString &word) {
+    for (const DateWords &w : dateLanguages())
+        if (w.repeatWords.contains(word))
+            return w.repeatWords.value(word);
+    return RepeatWord::None;
+}
+
+int repeatWeekday(const QString &word) {
+    if (const int day = weekday(word))
+        return day;
+    for (const DateWords &w : dateLanguages())
+        for (const QString &ending : w.weekdayEndings)
+            if (word.endsWith(ending))
+                if (const int day = w.weekdays.value(word.chopped(ending.size()), 0))
+                    return day;
     return 0;
 }
 

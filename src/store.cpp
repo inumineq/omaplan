@@ -12,7 +12,7 @@
 #include <QUuid>
 #include <QVariant>
 
-static const int kSchemaVersion = 6;
+static const int kSchemaVersion = 7;
 
 // The database lives under the user's data directory; OMAPLAN_DB overrides the
 // whole path so tests and one-off CLI runs can use a temporary file.
@@ -245,6 +245,11 @@ bool Store::migrateLocked(QSqlQuery &query, QString *error) {
                 if (error) *error = query.lastError().text();
                 return false;
             }
+        } else if (version == 6) {
+            // Version 7: tasks.repeat_rule holds a task's repeat rule as
+            // text (ADR 0007), empty for none.
+            if (!addColumn(QStringLiteral("tasks"), QStringLiteral("repeat_rule"), QStringLiteral("TEXT NOT NULL DEFAULT ''")))
+                return false;
         } else {
             if (error) *error = QStringLiteral("unknown schema version %1").arg(version);
             return false;
@@ -345,6 +350,7 @@ Task Store::rowToTask(const QSqlQuery &query) const {
     for (const auto &value : guesses)
         task.guesses.append(value.toString());
     task.captureId = query.value("capture_id").toString();
+    task.repeat = repeatFromText(query.value("repeat_rule").toString());
     task.created = QDateTime::fromString(query.value("created").toString(), Qt::ISODateWithMs);
     task.modified = QDateTime::fromString(query.value("modified").toString(), Qt::ISODateWithMs);
     return task;
@@ -369,7 +375,7 @@ bool Store::writeTask(const Task &task, bool replace, QString *error) {
         query.prepare(QStringLiteral(
             "UPDATE tasks SET title=?, notes=?, project=?, priority=?, status=?, start=?,"
             " start_has_time=?, duration_min=?, deadline=?, deadline_has_time=?, guesses=?,"
-            " capture_id=?, modified=? WHERE id=?"));
+            " capture_id=?, repeat_rule=?, modified=? WHERE id=?"));
         query.addBindValue(nn(task.title));
         query.addBindValue(nn(task.notes));
         query.addBindValue(nn(task.project));
@@ -382,13 +388,14 @@ bool Store::writeTask(const Task &task, bool replace, QString *error) {
         query.addBindValue(task.deadlineHasTime ? 1 : 0);
         query.addBindValue(guessesJson);
         query.addBindValue(nn(task.captureId));
+        query.addBindValue(nn(repeatText(task.repeat)));
         query.addBindValue(isoNow());
         query.addBindValue(task.id);
     } else {
         query.prepare(QStringLiteral(
             "INSERT INTO tasks (id, title, notes, project, priority, status, start,"
             " start_has_time, duration_min, deadline, deadline_has_time, guesses,"
-            " capture_id, created, modified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+            " capture_id, repeat_rule, created, modified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         query.addBindValue(task.id);
         query.addBindValue(nn(task.title));
         query.addBindValue(nn(task.notes));
@@ -402,6 +409,7 @@ bool Store::writeTask(const Task &task, bool replace, QString *error) {
         query.addBindValue(task.deadlineHasTime ? 1 : 0);
         query.addBindValue(guessesJson);
         query.addBindValue(nn(task.captureId));
+        query.addBindValue(nn(repeatText(task.repeat)));
         query.addBindValue(isoOf(task.created));
         query.addBindValue(isoOf(task.modified));
     }
@@ -529,8 +537,16 @@ bool Store::markRedone(qlonglong undoId, qlonglong redoId, QString *error) {
     return true;
 }
 
+// A rule written without its pattern takes it from the task's date then;
+// later moves keep it (Recurrence::pinnedTo).
+static void anchorRepeat(Task *task) {
+    if (auto *rule = std::get_if<Recurrence>(&task->repeat))
+        *rule = rule->pinnedTo(seriesDate(*task));
+}
+
 QString Store::createTask(const Task &input, const QString &source, QString *error) {
     Task task = input;
+    anchorRepeat(&task);
     if (task.id.isEmpty())
         task.id = Task::newId();
     const QString validation = task.validate();
@@ -558,6 +574,7 @@ QString Store::createTask(const Task &input, const QString &source, QString *err
 
 bool Store::updateTask(const Task &input, const QString &source, QString *error) {
     Task task = input;
+    anchorRepeat(&task);
     if (!begin(error))
         return false;
     Task before;

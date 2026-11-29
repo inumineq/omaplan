@@ -33,14 +33,16 @@ static void printHelp(QTextStream &out) {
         "Commands:\n"
         "  open                  Open the window (default without arguments)\n"
         "  new --title T [--notes N] [--project P] [--priority 1-3] [--start D] [--duration MIN] [--deadline D]\n"
+        "      [--repeat R]\n"
         "  list [--today | --week | [--from D] [--to D]] [--project P] [--status todo|done]\n"
         "                        --today and --week: tasks whose start or deadline is in the period or that run\n"
         "                        across it, plus every open overdue task; tasks without a date are left out\n"
         "                        (also with --from/--to). The week starts on dates.week_start.\n"
         "  show <id>\n"
         "  edit <id> [--title T] [--notes N] [--project P] [--priority N] [--start D] [--duration MIN] [--deadline D] [--status S]\n"
+        "      [--repeat R]\n"
         "  move <id> <when>\n"
-        "  done <id> | undone <id>\n"
+        "  done <id> | undone <id>   done on a repeating task also creates its next occurrence\n"
         "  rm <id>\n"
         "  undo | redo           undo the newest change, or redo the newest undo\n"
         "  projects\n"
@@ -69,12 +71,16 @@ static void printHelp(QTextStream &out) {
         "Dates accept ISO (2026-12-01, 2026-12-01 14:30) and English/Danish expressions\n"
         "(\"tomorrow\", \"friday 12\", \"next monday\", optional \"at 14:30\"; \"i morgen\", \"kl. 14:30\").\n"
         "An empty value clears a field: --project \"\".\n"
+        "A repeat rule needs a start or a deadline. --repeat takes words (\"every thursday\", \"daily\",\n"
+        "\"every 2 weeks\", \"monthly until 2027-03-01\", \"weekly 5 times\"; \"hver torsdag\", \"hver anden uge\")\n"
+        "or an RRULE (FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130).\n"
         "\n"
         "Examples:\n"
         "  omaplan new --title \"Write blog post\" --project Blog --start friday\n"
         "  omaplan list --today --json\n"
         "  omaplan list --from today --to \"next friday\" --json\n"
         "  omaplan move <id> \"tuesday at 14:00\"\n"
+        "  omaplan new --title Newsletter --start thursday --repeat \"every thursday until 2026-12-31\"\n"
         "  omaplan done <id>\n"
         "  omaplan undo --json\n"
         "  omaplan config set engine.claude.model sonnet\n"
@@ -145,7 +151,7 @@ static const QHash<QString, QStringList> &commandFlags() {
     static const QHash<QString, QStringList> flags = [] {
         const QStringList fields = {QStringLiteral("title"), QStringLiteral("notes"), QStringLiteral("project"),
                                     QStringLiteral("priority"), QStringLiteral("start"), QStringLiteral("duration"),
-                                    QStringLiteral("deadline"), QStringLiteral("status")};
+                                    QStringLiteral("deadline"), QStringLiteral("status"), QStringLiteral("repeat")};
         QHash<QString, QStringList> map;
         map.insert(QStringLiteral("new"), fields);
         map.insert(QStringLiteral("edit"), fields);

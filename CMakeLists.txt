@@ -59,6 +59,8 @@ endfunction()
 omaplan_test(omaplan_tests tests/omaplan_tests.cpp ${omaplan_resources})
 # The AI layer with fake engines; no test calls a real AI.
 omaplan_test(ai-unit-tests tests/unit/tst_ai.cpp src/ai-schema.qrc)
+# Repeat rules: the rule, the occurrence arithmetic, done/undo, CLI and MCP.
+omaplan_test(repeat-tests tests/unit/tst_repeat.cpp ${omaplan_resources})
 # What the app follows from the desktop: the language and its catalogs.
 omaplan_test(desktop-tests tests/desktop/tst_desktop.cpp ${omaplan_resources})
 # The settings panel in the real window, with a fake engine.

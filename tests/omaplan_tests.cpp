@@ -1173,7 +1173,7 @@ private slots:
             Store store(path);
             QString error;
             QVERIFY2(store.open(&error), qPrintable(error));
-            QCOMPARE(store.schemaVersion(), 6);
+            QCOMPARE(store.schemaVersion(), 7);
             // The three tables exist.
             QSqlQuery query(store.database());
             QVERIFY(query.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"));
@@ -1194,7 +1194,7 @@ private slots:
             Store store(path);
             QString error;
             QVERIFY(store.open(&error));
-            QCOMPARE(store.schemaVersion(), 6);
+            QCOMPARE(store.schemaVersion(), 7);
             QCOMPARE(store.tasks(&error).size(), 1);
         }
     }
@@ -1239,7 +1239,7 @@ private slots:
         Store store(path);
         QString error;
         QVERIFY2(store.open(&error), qPrintable(error));
-        QCOMPARE(store.schemaVersion(), 6);
+        QCOMPARE(store.schemaVersion(), 7);
         QSqlQuery q(store.database());
         QVERIFY(q.exec(QStringLiteral("PRAGMA table_info(changes)")));
         QStringList columns;
@@ -1260,7 +1260,7 @@ private slots:
     void migrationRepairsAVersionBehindItsColumns_data()
     {
         QTest::addColumn<int>("version");
-        for (int version = 0; version < 6; ++version)
+        for (int version = 0; version < 7; ++version)
             QTest::newRow(qPrintable(QStringLiteral("v%1").arg(version))) << version;
     }
 
@@ -1283,7 +1283,7 @@ private slots:
         Store store(path);
         QString error;
         QVERIFY2(store.open(&error), qPrintable(error));
-        QCOMPARE(store.schemaVersion(), 6);
+        QCOMPARE(store.schemaVersion(), 7);
         Task task;
         QVERIFY(store.task(id, &task));
         QCOMPARE(task.title, QStringLiteral("Blog"));
@@ -1357,7 +1357,7 @@ private slots:
             QCOMPARE(QJsonDocument::fromJson(listed.toUtf8()).object()[QStringLiteral("tasks")].toArray().size(), 12);
             Store store(db);
             QVERIFY(store.open());
-            QCOMPARE(store.schemaVersion(), 6);
+            QCOMPARE(store.schemaVersion(), 7);
         }
     }
 
