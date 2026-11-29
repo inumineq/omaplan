@@ -155,11 +155,14 @@ QString PlanModel::ghostId(const QString &taskId, int index) {
 
 QVariantList PlanModel::ghosts(const QDate &from, const QDate &to) const {
     QVariantList out;
+    // Only occurrences still to come: completing an overdue task skips the
+    // past ones (Actions::setDone), so a ghost before today would never be.
+    const QDate first = from.isValid() && from > m_today ? from : m_today;
     const QHash<int, QByteArray> names = roleNames();
     for (const Task &task : m_tasks) {
         if (task.status != Task::Status::Todo || !std::holds_alternative<Recurrence>(task.repeat))
             continue;
-        for (const Occurrence &occurrence : occurrences(task, from, to, kGhostsPerTask)) {
+        for (const Occurrence &occurrence : occurrences(task, first, to, kGhostsPerTask)) {
             Task ghost = task;
             ghost.id = ghostId(task.id, occurrence.index);
             ghost.start = occurrence.start;

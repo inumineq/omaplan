@@ -66,8 +66,8 @@ public:
     // dayLoad (task.h) for `days` days from `from`: one {minutes, unsized}
     // map per day. A binding that reads `revision` follows every change.
     Q_INVOKABLE QVariantList dayLoads(const QDate &from, int days) const;
-    // The future occurrences of the open repeating tasks whose date lies in
-    // [from, to], from occurrences() in task.h: the views draw them as
+    // The occurrences to come (today on) of the open repeating tasks whose
+    // date lies in [from, to], from occurrences() in task.h: the views draw them as
     // read-only ghosts. Each is a row map like SortProxy::rows() gives, the
     // occurrence's dates in it, plus "ghost": true and "ghostOf", the id of
     // the task it repeats; its own "taskId" is ghostId(). At most

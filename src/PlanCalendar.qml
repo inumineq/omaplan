@@ -577,7 +577,8 @@ Item {
                             x: cal.gutter + modelData.day * cal.weekCol + 2 + modelData.lane * (cal.weekCol - 4) / modelData.lanes
                             y: modelData.top / 60 * cal.hourHeight + 1
                             width: (cal.weekCol - 4) / modelData.lanes - 2
-                            height: Math.max(20, modelData.minutes / 60 * cal.hourHeight - 2)
+                            // At least one line of title, also at a large text size.
+                            height: Math.max(Math.round(12 * theme.textScale) + 8, modelData.minutes / 60 * cal.hourHeight - 2)
                             radius: Math.min(4, theme.radius)
                             readonly property color tint: cal.tintOf(task)
                             color: done ? theme.surface : ghost ? Qt.alpha(block.tint, 0.07) : Qt.alpha(block.tint, 0.24)

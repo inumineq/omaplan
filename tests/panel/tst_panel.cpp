@@ -1484,6 +1484,18 @@ private slots:
         QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
         pump(200);
         QCOMPARE(visibleItems(QStringLiteral("timelineGhost")).size(), 0);
+
+        // An overdue series shows no ghosts in the past: completing it would
+        // skip those, so only today on.
+        const QDate today = QDate::currentDate();
+        const QString late = createRepeating(QStringLiteral("Stretch"), QDateTime(today.addDays(-5), QTime(8, 0)), true, 0,
+                                             QStringLiteral("FREQ=DAILY"));
+        pump(200);
+        QList<QDate> days;
+        for (const QVariant &g : m_model->ghosts(today.addDays(-10), today.addDays(2)))
+            days << g.toMap().value("start").toDateTime().date();
+        QCOMPARE(days, (QList<QDate>{today, today.addDays(1), today.addDays(2)}));
+        QVERIFY(m_actions->remove(late, QStringLiteral("cli")).ok);
         root->setProperty("calendarMode", "week");
         calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
         gantt->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));

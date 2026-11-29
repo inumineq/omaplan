@@ -39,7 +39,7 @@ Rectangle {
         property bool isDate: false
         property bool isRepeat: false
         property alias text: textField.text
-        property alias placeholder: textField.placeholderText
+        property string placeholder: ""
         readonly property bool guess: card.guessed(key)
         readonly property var parsed: textField.text.trim() === "" ? null
                                       : isDate ? Fmt.parseDate(textField.text)
@@ -59,6 +59,8 @@ Rectangle {
         }
         TextField {
             id: textField
+            // Only while empty: Material would float it above the text.
+            placeholderText: text === "" ? field.placeholder : ""
             selectedTextColor: theme.accentForeground
             Layout.fillWidth: true
             text: card.task[field.key] || ""
@@ -82,6 +84,9 @@ Rectangle {
             font.family: theme.fontFamily
             visible: field.isDate || field.isRepeat
             Layout.fillWidth: true
+            // Under its field's start, also right to left, whatever the
+            // text's own direction ("↻ Every ..." starts left to right).
+            horizontalAlignment: Text.AlignLeft
             elide: Text.ElideRight
             font.pixelSize: Math.round(10 * theme.textScale)
             color: field.parsed && !field.parsed.ok ? theme.danger : theme.muted

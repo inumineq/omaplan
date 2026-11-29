@@ -193,6 +193,9 @@ Rectangle {
             font.family: theme.fontFamily
             visible: fieldBox.isDate || fieldBox.isRepeat
             Layout.fillWidth: true
+            // Under its field's start, also right to left, whatever the
+            // text's own direction ("↻ Every ..." starts left to right).
+            horizontalAlignment: Text.AlignLeft
             elide: Text.ElideRight
             font.pixelSize: Math.round(11 * theme.textScale)
             color: fieldBox.parsed && !fieldBox.parsed.ok ? theme.danger : theme.muted
@@ -212,7 +215,8 @@ Rectangle {
     }
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(620, parent.width - 48)
+        // Wider with the text, so the fields and buttons fit at a large size.
+        width: Math.min(620 * Math.max(1, theme.textScale), parent.width - 48)
         height: form.implicitHeight + 40
         radius: theme.radius
         color: theme.surface
