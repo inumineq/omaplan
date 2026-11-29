@@ -2349,6 +2349,37 @@ private slots:
         QCOMPARE(restored.start, QDateTime(QDate(2026, 12, 1), QTime(10, 15)));
     }
 
+    // Editing one field leaves the times it does not touch exact, seconds
+    // included; a new time from the patch is taken as given.
+    void updateKeepsSecondsOfTheTimesItLeavesAlone()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath("test.db"));
+        QString error;
+        QVERIFY(store.open(&error));
+        Actions actions(&store);
+        Task task;
+        task.title = QStringLiteral("Blog");
+        task.start = QDateTime(QDate(2026, 12, 1), QTime(10, 15, 30));
+        task.startHasTime = true;
+        task.deadline = QDateTime(QDate(2026, 12, 3), QTime(17, 0, 45, 120));
+        task.deadlineHasTime = true;
+        const QString id = store.createTask(task, QStringLiteral("cli"), &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        const ActionResult edited = actions.update(id, {{"title", QStringLiteral("Blog post")}}, QStringLiteral("cli"));
+        QVERIFY2(edited.ok, qPrintable(edited.error));
+        Task stored;
+        QVERIFY(store.task(id, &stored));
+        QCOMPARE(stored.title, QStringLiteral("Blog post"));
+        QCOMPARE(stored.start, task.start);
+        QCOMPARE(stored.deadline, task.deadline);
+
+        QVERIFY(actions.update(id, {{"start", QStringLiteral("2026-12-02T09:00")}}, QStringLiteral("cli")).ok);
+        QVERIFY(store.task(id, &stored));
+        QCOMPARE(stored.start, QDateTime(QDate(2026, 12, 2), QTime(9, 0)));
+        QCOMPARE(stored.deadline, task.deadline);
+    }
+
     // History written under looser rules (a project longer than today's 100
     // characters) is still an update: undo restores it, never deletes.
     void undoKeepsATaskWhoseHistoryPredatesTodaysRules()

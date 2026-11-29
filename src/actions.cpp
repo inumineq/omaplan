@@ -95,7 +95,8 @@ ActionResult Actions::updateLocked(const QString &id, const QJsonObject &given, 
     if (patch.contains(QStringLiteral("guesses")) && !patch.contains(QStringLiteral("guessed")))
         patch.insert(QStringLiteral("guessed"), patch.take(QStringLiteral("guesses")));
     // Merge the patch over the current JSON, then re-validate the whole task.
-    QJsonObject json = current.toJson();
+    // Exact times: a field the patch leaves alone must not lose its seconds.
+    QJsonObject json = current.toExactJson();
     for (auto it = patch.begin(); it != patch.end(); ++it)
         json[it.key()] = it.value();
     // Only known fields may be patched; a typo ("tilte") is an error, not a

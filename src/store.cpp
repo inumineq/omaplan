@@ -453,18 +453,10 @@ bool Store::deleteTask(const QString &id, QString *error) {
     return false;
 }
 
-// A task as the change log keeps it: Task::toJson with full-precision times,
-// so undo restores seconds and milliseconds (toJson keeps minutes, as the
-// export schema says). Rows from older builds, minutes only, still parse.
+// A task as the change log keeps it, to the millisecond, so undo restores
+// it exactly. Rows from older builds, minutes only, still parse.
 static QString changeJson(const Task &task) {
-    QJsonObject json = task.toJson();
-    if (task.start.isValid() && task.startHasTime)
-        json["start"] = task.start.toString(Qt::ISODateWithMs);
-    if (task.deadline.isValid() && task.deadlineHasTime)
-        json["deadline"] = task.deadline.toString(Qt::ISODateWithMs);
-    json["created"] = isoOf(task.created);
-    json["modified"] = isoOf(task.modified);
-    return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+    return QString::fromUtf8(QJsonDocument(task.toExactJson()).toJson(QJsonDocument::Compact));
 }
 
 qlonglong Store::logChange(const QString &source, const QString &kind, const QString &taskId,

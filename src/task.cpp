@@ -125,6 +125,20 @@ QJsonObject Task::toJson() const {
     return json;
 }
 
+QJsonObject Task::toExactJson() const {
+    const auto exact = [](const QDateTime &dateTime) {
+        return dateTime.isValid() ? dateTime.toString(Qt::ISODateWithMs) : QString();
+    };
+    QJsonObject json = toJson();
+    if (startHasTime)
+        json["start"] = exact(start);
+    if (deadlineHasTime)
+        json["deadline"] = exact(deadline);
+    json["created"] = exact(created);
+    json["modified"] = exact(modified);
+    return json;
+}
+
 Task Task::fromJson(const QJsonObject &json, bool *ok) {
     Task task;
     task.id = json["id"].toString();
