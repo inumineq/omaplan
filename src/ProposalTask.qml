@@ -43,6 +43,7 @@ Rectangle {
         spacing: 2
         Layout.alignment: Qt.AlignTop
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             Layout.fillWidth: true
             elide: Text.ElideRight
@@ -72,6 +73,7 @@ Rectangle {
             onActiveFocusChanged: if (activeFocus) card.focused()
         }
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             visible: field.isDate
             Layout.fillWidth: true
@@ -129,6 +131,7 @@ Rectangle {
                 implicitHeight: 26
                 onClicked: card.view.removeTask(card.col, card.taskIndex)
                 contentItem: Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: "×"
                     color: removeButton.hovered ? theme.danger : theme.muted

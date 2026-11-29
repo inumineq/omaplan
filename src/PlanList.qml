@@ -85,6 +85,7 @@ Item {
                 spacing: 8
                 height: 32 // as tall as the Segmented rows beside it
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Project")
@@ -115,6 +116,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 height: 32
                 verticalAlignment: Text.AlignVCenter

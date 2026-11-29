@@ -26,6 +26,7 @@ AbstractButton {
     contentItem: Row {
         spacing: 8
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             anchors.verticalCenter: parent.verticalCenter
             text: button.text
@@ -34,6 +35,7 @@ AbstractButton {
             font.bold: button.primary || button.active
         }
         Text {
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             visible: button.keyInline && button.keyHint !== ""
             text: button.keyHint

@@ -135,7 +135,7 @@ Rectangle {
         readonly property var parsed: isDate && textField.text.trim() !== "" ? Fmt.parseDate(textField.text) : null
         Layout.alignment: Qt.AlignTop
         spacing: 3
-        Text { font.family: theme.fontFamily; text: fieldBox.label; color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
+        Text { textFormat: Text.PlainText; font.family: theme.fontFamily; text: fieldBox.label; color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
         TextField {
             id: textField
             selectedTextColor: theme.accentForeground
@@ -158,6 +158,7 @@ Rectangle {
             Keys.onEnterPressed: editor.save()
         }
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             visible: fieldBox.isDate
             Layout.fillWidth: true
@@ -190,6 +191,7 @@ Rectangle {
             spacing: 12
 
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 text: editor.taskId === "" ? qsTr("New task") : qsTr("Edit task")
                 font.weight: Font.DemiBold
@@ -222,7 +224,7 @@ Rectangle {
                 ColumnLayout {
                     Layout.alignment: Qt.AlignTop
                     spacing: 3
-                    Text { font.family: theme.fontFamily; text: qsTr("Priority (Alt+1/2/3)"); color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
+                    Text { textFormat: Text.PlainText; font.family: theme.fontFamily; text: qsTr("Priority (Alt+1/2/3)"); color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
                     Segmented {
                         options: [["1", qsTr("High")], ["2", qsTr("Medium")], ["3", qsTr("Normal")]]
                         value: String(editor.priority)
@@ -233,7 +235,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
-                Text { font.family: theme.fontFamily; text: qsTr("Notes"); color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
+                Text { textFormat: Text.PlainText; font.family: theme.fontFamily; text: qsTr("Notes"); color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 70
@@ -257,7 +259,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 10
                 CheckMark { checked: editor.done; onToggled: editor.done = !editor.done }
-                Text { font.family: theme.fontFamily; text: qsTr("Done (Alt+X)"); color: theme.foreground; font.pixelSize: Math.round(13 * theme.textScale) }
+                Text { textFormat: Text.PlainText; font.family: theme.fontFamily; text: qsTr("Done (Alt+X)"); color: theme.foreground; font.pixelSize: Math.round(13 * theme.textScale) }
                 Item { Layout.fillWidth: true }
                 HeaderButton {
                     visible: editor.taskId !== ""
@@ -270,6 +272,7 @@ Rectangle {
                 HeaderButton { text: qsTr("Save"); keyHint: "Enter"; keyInline: true; primary: true; onClicked: editor.save() }
             }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.fillWidth: true
                 visible: editor.problem !== ""

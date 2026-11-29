@@ -4119,6 +4119,39 @@ private slots:
         }
     }
 
+    // A Text or Label without textFormat guesses HTML: a task title, an
+    // agent's change or a model's answer would be drawn as markup, and an
+    // <img src=http://...> in it fetched without a click.
+    void qmlDrawsTextAsPlainText()
+    {
+        const QStringList files = QDir(repoFile("src")).entryList({"*.qml"}, QDir::Files);
+        QVERIFY(files.size() > 10);
+        static const QRegularExpression textOpen(QStringLiteral("\\b(Text|Label) \\{"));
+        for (const QString &name : files) {
+            QFile file(repoFile("src/" + name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QStringList lines = QString::fromUtf8(file.readAll()).split('\n');
+            for (int i = 0; i < lines.size(); ++i) {
+                if (!textOpen.match(lines[i]).hasMatch())
+                    continue;
+                // The element's own lines, not a nested item's.
+                int depth = 0;
+                bool plain = false;
+                for (int j = i; j < lines.size(); ++j) {
+                    const int before = depth;
+                    depth += lines[j].count('{') - lines[j].count('}');
+                    if ((j == i || before == 1) && lines[j].contains("textFormat: Text.PlainText"))
+                        plain = true;
+                    if (depth <= 0)
+                        break;
+                }
+                QVERIFY2(plain, qPrintable(name + ':' + QString::number(i + 1)
+                                           + " has a Text or Label without textFormat: Text.PlainText,"
+                                             " so untrusted text would be drawn as HTML"));
+            }
+        }
+    }
+
     void guiHelpersForTheKeyboardViews()
     {
         QTemporaryDir dir;

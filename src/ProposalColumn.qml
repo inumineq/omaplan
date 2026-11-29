@@ -29,6 +29,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: column.view.comparing || column.info.state === "error"
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 text: column.info.engine || ""
                 color: column.chosen ? theme.accentText : theme.foreground
@@ -36,6 +37,7 @@ Rectangle {
                 font.pixelSize: Math.round(14 * theme.textScale)
             }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 text: column.info.state === "ready" ? qsTr("%n tasks", "", column.info.tasks.length)
                     : column.info.state === "error" ? qsTr("failed") : qsTr("working…")
@@ -44,6 +46,7 @@ Rectangle {
             }
             Item { Layout.fillWidth: true }
             Text {
+                textFormat: Text.PlainText
                 visible: column.view.comparing && column.info.state === "ready"
                 text: qsTr("Ctrl+%1 approve").arg(column.col + 1)
                 color: theme.muted
@@ -60,6 +63,7 @@ Rectangle {
             Item { Layout.fillHeight: true }
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: parent.visible }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Waiting for %1…").arg(column.info.engine)
@@ -121,6 +125,7 @@ Rectangle {
         }
 
         Text {
+            textFormat: Text.PlainText
             font.family: theme.fontFamily
             Layout.fillWidth: true
             visible: column.info.state === "ready" && (column.info.unclear || []).length > 0

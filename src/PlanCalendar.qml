@@ -194,6 +194,7 @@ Item {
             HeaderButton { text: qsTr("Today"); keyHint: "t"; onClicked: cal.goToday() }
             HeaderButton { text: "›"; toolTip: qsTr("Next"); keyHint: "l"; onClicked: cal.page(1) }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.leftMargin: 10
                 text: cal.mode === "week" ? Fmt.weekTitle(cal.weekStart) : Fmt.capitalize(Fmt.monthTitle(cal.monthStart))
@@ -231,6 +232,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 6
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: Fmt.weekdayShort(parent.parent.date)
@@ -243,6 +245,7 @@ Item {
                                 radius: 13
                                 color: parent.parent.isToday ? theme.accent : "transparent"
                                 Text {
+                                    textFormat: Text.PlainText
                                     font.family: theme.fontFamily
                                     anchors.centerIn: parent
                                     text: parent.parent.parent.date.getDate()
@@ -268,6 +271,7 @@ Item {
                 implicitHeight: rowsShown * 22 + 8
                 Rectangle { anchors.fill: parent; color: theme.surface; radius: Math.min(4, theme.radius) }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     width: cal.gutter - 6
                     anchors.verticalCenter: parent.verticalCenter
@@ -299,6 +303,7 @@ Item {
                                 }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 visible: allDayCol.items.length > allDayArea.rowsShown
                                 text: qsTr("+%1 more").arg(allDayCol.items.length - allDayArea.rowsShown + 1)
@@ -345,6 +350,7 @@ Item {
                             height: cal.hourHeight
                             Rectangle { x: cal.gutter; width: parent.width - cal.gutter; height: 1; color: theme.border; opacity: 0.6 }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 width: cal.gutter - 8
                                 y: -7
@@ -466,6 +472,7 @@ Item {
                 Repeater {
                     model: 7
                     delegate: Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         required property int index
                         width: monthGrid.width / 7
@@ -508,6 +515,7 @@ Item {
                             radius: 11
                             color: cell.isToday ? theme.accent : "transparent"
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 anchors.centerIn: parent
                                 text: cell.date.getDate()
@@ -530,6 +538,7 @@ Item {
                                 }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 visible: cell.items.length > cell.fits
                                 text: qsTr("+%1 more").arg(cell.items.length - Math.max(0, cell.fits - 1))

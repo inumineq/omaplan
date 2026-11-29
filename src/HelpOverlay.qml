@@ -88,6 +88,7 @@ Rectangle {
                 RowLayout {
                     Layout.fillWidth: true
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         text: qsTr("Keyboard shortcuts")
                         font.weight: Font.DemiBold
@@ -96,6 +97,7 @@ Rectangle {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         text: qsTr("Esc closes")
                         color: theme.muted
@@ -122,6 +124,7 @@ Rectangle {
                                     Layout.topMargin: 8
                                     spacing: 3
                                     Text {
+                                        textFormat: Text.PlainText
                                         font.family: theme.fontFamily
                                         text: parent.modelData[0].toUpperCase()
                                         color: theme.muted
@@ -136,6 +139,7 @@ Rectangle {
                                             Layout.fillWidth: true
                                             spacing: 12
                                             Text {
+                                                textFormat: Text.PlainText
                                                 Layout.preferredWidth: 160
                                                 text: parent.modelData[0]
                                                 color: theme.accentText
@@ -143,6 +147,7 @@ Rectangle {
                                                 font.pixelSize: Math.round(12 * theme.textScale)
                                             }
                                             Text {
+                                                textFormat: Text.PlainText
                                                 font.family: theme.fontFamily
                                                 Layout.fillWidth: true
                                                 text: parent.modelData[1]

@@ -3,6 +3,8 @@
 // a real AI. Each test opens the panel from the closed window.
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontMetricsF>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QRandomGenerator>
@@ -425,6 +427,38 @@ private slots:
         QMetaObject::invokeMethod(m_panel, "close");
     }
 
+    // Text from the user, an agent or a model is drawn as written: "<b>x</b>"
+    // is eight characters, not a bold x, so an <img src=http://...> is never
+    // fetched either. In a task row, the toast and the proposal.
+    void titlesAreShownAsText() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("currentView", 0);
+        const QString markup = QStringLiteral("<b>x</b>");
+        Task t;
+        t.title = markup;
+        t.start = QDateTime(QDate::currentDate(), QTime(11, 0));
+        t.startHasTime = true;
+        const ActionResult created = m_actions->create(t, QStringLiteral("cli"));
+        QVERIFY(created.ok);
+        pump(200);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), markup)));
+
+        root->setProperty("selectedId", created.payload.value("task").toObject().value("id").toString());
+        key(Qt::Key_D);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), QStringLiteral("Deleted “%1” · Ctrl+Z brings it back").arg(markup))));
+
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QVERIFY(proposal);
+        const QVariantMap answer{{QStringLiteral("tasks"), QVariantList{QVariantMap{{QStringLiteral("title"), markup}}}},
+                                 {QStringLiteral("unresolved"), QVariantList{markup}}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, markup), Q_ARG(QVariant, answer),
+                                  Q_ARG(QVariant, QString()));
+        pump(200);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), QStringLiteral("Not understood: %1").arg(markup))));
+        QMetaObject::invokeMethod(proposal, "close");
+        pump();
+    }
+
     // N5: Esc after switching section restores the hidden field and closes in one go.
     void escapeAfterASectionSwitchCloses() {
         openPanel("engine");
@@ -473,8 +507,8 @@ private slots:
         const QString english = QLocale(QLocale::English).toString(today, QStringLiteral("dddd d MMMM"));
         QString danish = QLocale(QLocale::Danish).toString(today, QStringLiteral("dddd d. MMMM"));
         danish[0] = danish[0].toUpper();
-        static const QRegularExpression todayEnglish(QStringLiteral("^Today "));
-        static const QRegularExpression todayDanish(QStringLiteral("^I dag "));
+        static const QRegularExpression todayEnglish(QStringLiteral("^Today$"));
+        static const QRegularExpression todayDanish(QStringLiteral("^I dag$"));
         QVERIFY(hasText(m_window->contentItem(), english));
         QVERIFY(hasText(m_window->contentItem(), todayEnglish));
 
@@ -774,6 +808,32 @@ private:
     // A visible text item showing exactly this text.
     static bool hasText(QQuickItem *root, const QString &text) {
         return hasText(root, QRegularExpression(QLatin1Char('^') + QRegularExpression::escape(text) + QLatin1Char('$')));
+    }
+    // The visible text item showing exactly this text, or null.
+    static QQuickItem *textItem(QQuickItem *root, const QString &text) {
+        for (QQuickItem *child : root->childItems()) {
+            if (!child->isVisible())
+                continue;
+            if (child->property("text").toString() == text && child->property("textFormat").isValid())
+                return child;
+            if (QQuickItem *found = textItem(child, text))
+                return found;
+        }
+        return nullptr;
+    }
+    // Drawn character for character: as wide as its text in its font, which
+    // markup (a bold x for "<b>x</b>") is not.
+    static bool drawnAsWritten(QQuickItem *text) {
+        if (!text)
+            return false;
+        const QFontMetricsF metrics(text->property("font").value<QFont>());
+        const qreal drawn = text->property("contentWidth").toReal();
+        const qreal written = metrics.horizontalAdvance(text->property("text").toString());
+        if (qAbs(drawn - written) <= 2)
+            return true;
+        qWarning("\"%s\" is %.1f px wide, as written it is %.1f px", qPrintable(text->property("text").toString()), drawn,
+                 written);
+        return false;
     }
     static bool hasText(QQuickItem *root, const QRegularExpression &text) {
         for (QQuickItem *child : root->childItems()) {

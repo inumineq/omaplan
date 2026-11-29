@@ -189,12 +189,14 @@ ApplicationWindow {
                     contentItem: RowLayout {
                         spacing: 6
                         Text {
+                            textFormat: Text.PlainText
                             text: tab.index + 1
                             color: theme.muted
                             font.pixelSize: Math.round(11 * theme.textScale)
                             font.family: theme.fontFamily
                         }
                         Text {
+                            textFormat: Text.PlainText
                             font.family: theme.fontFamily
                             text: tab.modelData
                             color: win.currentView === tab.index ? theme.foreground : theme.muted
@@ -284,6 +286,7 @@ ApplicationWindow {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Keyboard shortcuts") + " (?)"
                 contentItem: Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: "?"
                     color: helpButton.hovered ? theme.foreground : theme.muted
@@ -322,6 +325,7 @@ ApplicationWindow {
                 color: Qt.alpha(theme.danger, 0.18)
                 border.color: theme.danger
                 Text {
+                    textFormat: Text.PlainText
                     id: errorText
                     font.family: theme.fontFamily
                     anchors.fill: parent
@@ -405,6 +409,7 @@ ApplicationWindow {
             width: Math.min(toastLabel.implicitWidth + 28, parent.width - 48)
             height: toastLabel.implicitHeight + 16
             Text {
+                textFormat: Text.PlainText
                 id: toastLabel
                 font.family: theme.fontFamily
                 anchors.fill: parent

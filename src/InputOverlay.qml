@@ -104,6 +104,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: qsTr("New tasks")
                     font.weight: Font.DemiBold
@@ -169,6 +170,7 @@ Rectangle {
                     implicitHeight: 28
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
@@ -181,6 +183,7 @@ Rectangle {
                             : qsTr("Engine: %1").arg(overlay.engines["default"])
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     visible: !overlay.busy
                     text: qsTr("Ctrl+Enter send · Esc close")

@@ -205,6 +205,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: overlay.comparing ? qsTr("Compare proposals") : qsTr("Proposal")
                     font.weight: Font.DemiBold
@@ -212,6 +213,7 @@ Rectangle {
                     color: theme.foreground
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
@@ -241,6 +243,7 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.fillWidth: true
                 visible: overlay.problem !== ""
@@ -250,6 +253,7 @@ Rectangle {
                 font.pixelSize: Math.round(13 * theme.textScale)
             }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
