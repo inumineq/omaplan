@@ -123,6 +123,14 @@ bool Recurrence::fromRule(const QString &input, Recurrence *out, QString *error)
         || !onlyWith("BYMONTH", rule.frequency == Frequency::Yearly, QStringLiteral("YEARLY")))
         return false;
 
+    if (parts.contains(QStringLiteral("BYHOUR")) || parts.contains(QStringLiteral("BYMINUTE"))) {
+        int hour = -1, minute = -1;
+        if (!wholeNumber(parts.take(QStringLiteral("BYHOUR")), 0, 23, &hour)
+            || !wholeNumber(parts.take(QStringLiteral("BYMINUTE")), 0, 59, &minute))
+            return fail(QCoreApplication::translate("Recurrence", "BYHOUR and BYMINUTE go together, as one time such as BYHOUR=9;BYMINUTE=30"));
+        rule.time = QTime(hour, minute);
+    }
+
     if (parts.contains(QStringLiteral("BYDAY"))) {
         const QString value = parts.take(QStringLiteral("BYDAY"));
         for (const QString &code : value.split(QLatin1Char(','))) {
@@ -186,6 +194,8 @@ QString Recurrence::toRule() const {
         parts << QStringLiteral("BYMONTH=%1").arg(month);
     if ((frequency == Frequency::Monthly || frequency == Frequency::Yearly) && monthDay)
         parts << QStringLiteral("BYMONTHDAY=%1").arg(monthDay);
+    if (time.isValid())
+        parts << QStringLiteral("BYHOUR=%1;BYMINUTE=%2").arg(time.hour()).arg(time.minute());
     if (frequency == Frequency::Weekly && weekStart != 1)
         parts << QStringLiteral("WKST=") + QLatin1String(kDayCodes[weekStart - 1]);
     if (const auto *until = std::get_if<Until>(&end))
@@ -310,6 +320,12 @@ QDate seriesDate(const Task &task) {
     return task.deadline.isValid() ? task.deadline.date() : QDate();
 }
 
+QTime timeOfSeries(const Task &task) {
+    if (task.start.isValid())
+        return task.startHasTime ? task.start.time() : QTime();
+    return task.deadline.isValid() && task.deadlineHasTime ? task.deadline.time() : QTime();
+}
+
 QList<Occurrence> occurrences(const Task &task, const QDate &from, const QDate &to, int limit) {
     QList<Occurrence> found;
     const auto *given = std::get_if<Recurrence>(&task.repeat);
@@ -317,6 +333,7 @@ QList<Occurrence> occurrences(const Task &task, const QDate &from, const QDate &
     if (!given || !anchor.isValid() || limit <= 0)
         return found;
     const Recurrence rule = given->pinnedTo(anchor);
+    const QTime seriesTime = rule.time.isValid() ? rule.time : timeOfSeries(task);
     const QDate until = std::holds_alternative<Recurrence::Until>(rule.end) ? std::get<Recurrence::Until>(rule.end).last
                                                                           : QDate();
     // COUNT includes the task itself, so it allows COUNT - 1 more.
@@ -340,13 +357,16 @@ QList<Occurrence> occurrences(const Task &task, const QDate &from, const QDate &
         occurrence.index = index;
         occurrence.date = date;
         const qint64 days = anchor.daysTo(date);
+        // The series' time is the rule's when it has one (this task's was
+        // moved out of a gap), else the task's own.
         if (task.start.isValid())
-            occurrence.start = task.startHasTime ? wallTime(date, task.start.time(), &occurrence.shifted)
+            occurrence.start = task.startHasTime ? wallTime(date, seriesTime, &occurrence.shifted)
                                                  : QDateTime(date, QTime(0, 0));
         if (task.deadline.isValid()) {
             const QDate due = task.deadline.date().addDays(days);
-            occurrence.deadline = task.deadlineHasTime ? wallTime(due, task.deadline.time(), &occurrence.shifted)
-                                                       : QDateTime(due, QTime(0, 0));
+            occurrence.deadline = task.deadlineHasTime
+                                      ? wallTime(due, task.start.isValid() ? task.deadline.time() : seriesTime, &occurrence.shifted)
+                                      : QDateTime(due, QTime(0, 0));
         }
         found.append(occurrence);
         return found.size() >= limit;

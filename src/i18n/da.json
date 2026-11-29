@@ -83,6 +83,7 @@
   "Approve the left / right proposal": "Godkend venstre / højre forslag",
   "Automatic": "Automatisk",
   "BYDAY=%1 is not supported; use weekdays such as MO,TH": "BYDAY=%1 understøttes ikke; brug ugedage som MO,TH",
+  "BYHOUR and BYMINUTE go together, as one time such as BYHOUR=9;BYMINUTE=30": "BYHOUR og BYMINUTE hører sammen, som ét klokkeslæt, fx BYHOUR=9;BYMINUTE=30",
   "BYMONTH must be one month from 1 to 12": "BYMONTH skal være én måned fra 1 til 12",
   "BYMONTHDAY must be one day from 1 to 31": "BYMONTHDAY skal være én dag fra 1 til 31",
   "COUNT must be a whole number from 1 to 9999": "COUNT skal være et helt tal fra 1 til 9999",

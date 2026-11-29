@@ -5,6 +5,9 @@
 #include <QObject>
 #include <QStringList>
 #include <QTimeZone>
+#include <optional>
+
+#include "recurrence.h"
 
 namespace {
 
@@ -80,6 +83,121 @@ QString day(const QDate &date) { return date.toString(QStringLiteral("yyyyMMdd")
 // A task without a duration gets the timeline's default: 30 minutes.
 constexpr int kDefaultMinutes = 30;
 
+// Local wall time, for a property with TZID.
+QString local(const QDateTime &moment) { return moment.toString(QStringLiteral("yyyyMMdd'T'HHmmss")); }
+
+QString offset(int seconds) {
+    const int minutes = std::abs(seconds) / 60;
+    return QStringLiteral("%1%2%3")
+        .arg(seconds < 0 ? QLatin1Char('-') : QLatin1Char('+'))
+        .arg(minutes / 60, 2, 10, QLatin1Char('0'))
+        .arg(minutes % 60, 2, 10, QLatin1Char('0'));
+}
+
+// The zone's transitions in `year`, by UTC instant.
+QTimeZone::OffsetDataList transitionsIn(const QTimeZone &zone, int year) {
+    return zone.transitions(QDateTime(QDate(year, 1, 1), QTime(0, 0), QTimeZone::UTC),
+                            QDateTime(QDate(year + 1, 1, 1), QTime(0, 0), QTimeZone::UTC).addSecs(-1));
+}
+
+// One observance of a VTIMEZONE: from `t` on, the zone is at t's offset.
+// DTSTART is the local time the change happens at, read before it.
+QStringList observance(const QTimeZone::OffsetData &t, int offsetBefore, const QString &rule) {
+    const QString kind = t.daylightTimeOffset != 0 ? QStringLiteral("DAYLIGHT") : QStringLiteral("STANDARD");
+    QStringList out = {QStringLiteral("BEGIN:") + kind,
+                       QStringLiteral("DTSTART:") + local(t.atUtc.toUTC().addSecs(offsetBefore)),
+                       QStringLiteral("TZOFFSETFROM:") + offset(offsetBefore),
+                       QStringLiteral("TZOFFSETTO:") + offset(t.offsetFromUtc)};
+    if (!rule.isEmpty())
+        out << QStringLiteral("RRULE:") + rule;
+    if (!t.abbreviation.isEmpty())
+        out << QStringLiteral("TZNAME:") + text(t.abbreviation);
+    out << QStringLiteral("END:") + kind;
+    return out;
+}
+
+// The yearly rule a transition follows ("FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU"
+// for the last Sunday of March), if every year from `year` for 30 years
+// has its transition there at the same local time; else empty.
+QString yearlyRule(const QTimeZone &zone, const QTimeZone::OffsetData &t, int offsetBefore, int index, int year) {
+    static const char *const days[] = {"MO", "TU", "WE", "TH", "FR", "SA", "SU"};
+    const QDateTime wall = t.atUtc.toUTC().addSecs(offsetBefore);
+    const QDate date = wall.date();
+    const bool last = date.day() + 7 > date.daysInMonth();
+    const int nth = (date.day() - 1) / 7 + 1;
+    for (int y = year + 1; y <= year + 30; ++y) {
+        const QTimeZone::OffsetDataList later = transitionsIn(zone, y);
+        if (later.size() != 2)
+            return {};
+        const QTimeZone::OffsetData &u = later.at(index);
+        const QDateTime uWall = u.atUtc.toUTC().addSecs(offsetBefore);
+        const QDate d = uWall.date();
+        if (u.offsetFromUtc != t.offsetFromUtc || uWall.time() != wall.time() || d.month() != date.month()
+            || d.dayOfWeek() != date.dayOfWeek() || (last ? d.day() + 7 <= d.daysInMonth() : (d.day() - 1) / 7 + 1 != nth))
+            return {};
+    }
+    return QStringLiteral("FREQ=YEARLY;BYMONTH=%1;BYDAY=%2%3")
+        .arg(date.month())
+        .arg(last ? QStringLiteral("-1") : QString::number(nth))
+        .arg(QLatin1String(days[date.dayOfWeek() - 1]));
+}
+
+// A VTIMEZONE for `zone` from `year` on, for repeating events with a time
+// (RFC 5545 3.6.5): a series in UTC would move an hour at every daylight
+// saving change, so it is written in the zone's wall time. Two yearly
+// observances when the zone keeps a yearly pattern for the next 30 years,
+// else each change of those years written out. Empty for a zone without
+// changes, whose UTC times keep their wall time anyway.
+QStringList vtimezone(const QTimeZone &zone, int year) {
+    const QTimeZone::OffsetDataList first = transitionsIn(zone, year);
+    QStringList out;
+    if (first.size() == 2) {
+        QStringList parts;
+        for (int i = 0; i < 2; ++i) {
+            const int before = first.at(1 - i).offsetFromUtc;
+            const QString rule = yearlyRule(zone, first.at(i), before, i, year);
+            if (rule.isEmpty()) {
+                parts.clear();
+                break;
+            }
+            parts << observance(first.at(i), before, rule);
+        }
+        out = parts;
+    }
+    if (out.isEmpty()) {
+        int before = zone.offsetFromUtc(QDateTime(QDate(year, 1, 1), QTime(0, 0), QTimeZone::UTC));
+        bool any = false;
+        for (int y = year; y <= year + 30; ++y)
+            for (const QTimeZone::OffsetData &t : transitionsIn(zone, y)) {
+                out << observance(t, before, QString());
+                before = t.offsetFromUtc;
+                any = true;
+            }
+        if (!any)
+            return {};
+        // The offset the year starts at, so the time before the first change is defined.
+        QTimeZone::OffsetData start;
+        start.atUtc = QDateTime(QDate(year, 1, 1), QTime(0, 0), QTimeZone::UTC);
+        start.offsetFromUtc = zone.offsetFromUtc(start.atUtc);
+        start.daylightTimeOffset = zone.daylightTimeOffset(start.atUtc);
+        start.abbreviation = zone.abbreviation(start.atUtc);
+        out = observance(start, start.offsetFromUtc, QString()) + out;
+    }
+    return QStringList{QStringLiteral("BEGIN:VTIMEZONE"), QStringLiteral("TZID:") + QString::fromUtf8(zone.id())} + out
+           + QStringList{QStringLiteral("END:VTIMEZONE")};
+}
+
+// A task's repeat rule from plan.json, if this build reads it.
+std::optional<Recurrence> recurrenceOf(const QJsonObject &task) {
+    const QJsonObject repeat = task.value(QLatin1String("repeat")).toObject();
+    Recurrence rule;
+    QString error;
+    if (!repeat.value(QLatin1String("supported")).toBool()
+        || !Recurrence::fromRule(repeat.value(QLatin1String("rule")).toString(), &rule, &error))
+        return std::nullopt;
+    return rule;
+}
+
 } // namespace
 
 namespace Ics {
@@ -95,6 +213,23 @@ QByteArray calendar(const QJsonObject &plan) {
     if (!exported.isValid())
         exported = QDateTime(QDate(1970, 1, 1), QTime(0, 0), QTimeZone::UTC);
 
+    // A repeating task with a time is written in the zone's wall time,
+    // with a VTIMEZONE from the year its series starts (vtimezone).
+    QStringList vtimezoneLines;
+    {
+        int firstYear = 0;
+        for (const QJsonValue &value : plan.value(QLatin1String("tasks")).toArray()) {
+            const QJsonObject task = value.toObject();
+            const Moment start = moment(task.value(QLatin1String("start")));
+            if (start.time.isValid() && recurrenceOf(task) && (!firstYear || start.date.year() < firstYear))
+                firstYear = start.date.year();
+        }
+        if (firstYear)
+            vtimezoneLines = vtimezone(zone, firstYear);
+    }
+    const bool zoned = !vtimezoneLines.isEmpty();
+    const QString tzid = QStringLiteral(";TZID=") + QString::fromUtf8(zone.id()) + QLatin1Char(':');
+
     QStringList lines = {
         QStringLiteral("BEGIN:VCALENDAR"),
         QStringLiteral("VERSION:2.0"),
@@ -105,6 +240,7 @@ QByteArray calendar(const QJsonObject &plan) {
         QStringLiteral("REFRESH-INTERVAL;VALUE=DURATION:PT1H"),
         QStringLiteral("X-PUBLISHED-TTL:PT1H"),
     };
+    lines << vtimezoneLines;
     for (const QJsonValue &value : plan.value(QLatin1String("tasks")).toArray()) {
         const QJsonObject task = value.toObject();
         const Moment start = moment(task.value(QLatin1String("start")));
@@ -121,16 +257,31 @@ QByteArray calendar(const QJsonObject &plan) {
         lines << QStringLiteral("BEGIN:VEVENT")
               << QStringLiteral("UID:") + text(task.value(QLatin1String("id")).toString()) + QStringLiteral("@omaplan")
               << QStringLiteral("DTSTAMP:") + utc(modified.isValid() ? modified : exported);
-        if (start.date.isValid() && start.time.isValid()) {
+        const std::optional<Recurrence> rule = recurrenceOf(task);
+        const bool timed = start.date.isValid() && start.time.isValid();
+        if (timed) {
             const QDateTime from(start.date, start.time, zone);
-            const int minutes = task.value(QLatin1String("duration_min")).toInt();
-            lines << QStringLiteral("DTSTART:") + utc(from)
-                  << QStringLiteral("DTEND:") + utc(from.addSecs(60LL * (minutes > 0 ? minutes : kDefaultMinutes)));
+            const QDateTime to = from.addSecs(60LL * (task.value(QLatin1String("duration_min")).toInt() > 0
+                                                          ? task.value(QLatin1String("duration_min")).toInt()
+                                                          : kDefaultMinutes));
+            if (rule && zoned)
+                lines << QStringLiteral("DTSTART") + tzid + local(from) << QStringLiteral("DTEND") + tzid + local(to);
+            else
+                lines << QStringLiteral("DTSTART:") + utc(from) << QStringLiteral("DTEND:") + utc(to);
         } else {
             // A date without a time, or only a deadline: an all-day event.
             const QDate date = start.date.isValid() ? start.date : deadline.date;
             lines << QStringLiteral("DTSTART;VALUE=DATE:") + day(date)
                   << QStringLiteral("DTEND;VALUE=DATE:") + day(date.addDays(1));
+        }
+        // The series from this occurrence on; the plan's rule is pinned to
+        // it (the stored rules are), and RFC 5545 counts DTSTART as the
+        // first occurrence even off the pattern, as Omaplan does. A done
+        // task has no rule left: its successor carries it, so the two
+        // never make overlapping series.
+        if (rule) {
+            const QDate anchor = start.date.isValid() ? start.date : deadline.date;
+            lines << QStringLiteral("RRULE:") + rule->pinnedTo(anchor).toCalendarRule(timed, zone);
         }
         lines << QStringLiteral("SUMMARY:") + text(summary);
 

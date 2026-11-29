@@ -75,7 +75,8 @@ static void validateSchema(const QJsonValue &node, const QJsonObject &schema, co
         bool ok = false;
         for (const QJsonValue &t : types) {
             const QString type = t.toString();
-            ok = ok || (type == "string" && node.isString()) || (type == "null" && node.isNull())
+            ok = ok || (type == "string" && node.isString()) || (type == "boolean" && node.isBool())
+                 || (type == "null" && node.isNull())
                  || (type == "object" && node.isObject()) || (type == "array" && node.isArray())
                  || (type == "integer" && node.isDouble() && node.toDouble() == std::floor(node.toDouble()));
         }
@@ -285,6 +286,10 @@ private slots:
         timed.deadline = QDateTime(QDate(2026, 11, 27), QTime(12, 0));
         timed.deadlineHasTime = true;
         timed.guesses = {QStringLiteral("duration_minutes"), QStringLiteral("deadline")};
+        Recurrence weekly;
+        QString ruleError;
+        QVERIFY(Recurrence::fromRule(QStringLiteral("FREQ=WEEKLY"), &weekly, &ruleError));
+        timed.repeat = weekly;
         QVERIFY(actions.create(timed, QStringLiteral("cli")).ok);
         QVERIFY(QFile::exists(path));
 
@@ -304,7 +309,7 @@ private slots:
         QStringList errors;
         validateSchema(plan, readJsonFile(repoFile(QStringLiteral("docs/export-schema.json"))), QStringLiteral("$"), &errors);
         QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
-        QCOMPARE(plan.value("version").toInt(), 3);
+        QCOMPARE(plan.value("version").toInt(), 4);
         QCOMPARE(plan.value("language").toString(), QStringLiteral("en"));
         QCOMPARE(plan.value("tasks").toArray().size(), 3);
         QHash<QString, QJsonObject> byId;
@@ -315,6 +320,9 @@ private slots:
         QCOMPARE(t.value("deadline").toString(), QStringLiteral("2026-11-27T12:00"));
         QCOMPARE(t.value("duration_min").toInt(), 90);
         QCOMPARE(t.value("guessed").toArray(), (QJsonArray{QStringLiteral("duration_min"), QStringLiteral("deadline")}));
+        // The rule, pinned to the task's weekday when stored; no key without one.
+        QCOMPARE(t.value("repeat").toObject().value("rule").toString(), QStringLiteral("FREQ=WEEKLY;BYDAY=TU"));
+        QVERIFY(!byId.value(undated.id).contains("repeat"));
         QVERIFY(byId.value(undated.id).value("start").isNull());
         QCOMPARE(byId.value(undated.id).value("notes").toString(), QStringLiteral("When there is time"));
         QCOMPARE(byId.value(allDay.id).value("start").toString(), QStringLiteral("2026-11-25"));

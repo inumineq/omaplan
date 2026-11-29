@@ -7,8 +7,8 @@
 
 // A repeat rule, the typed form of the small RRULE subset Omaplan stores
 // (ADR 0007): FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, INTERVAL, BYDAY for weekly,
-// BYMONTHDAY for monthly and yearly, BYMONTH for yearly, WKST, and an end as
-// UNTIL (a date) or COUNT. Text is parsed into this once, where it enters
+// BYMONTHDAY for monthly and yearly, BYMONTH for yearly, WKST, BYHOUR with
+// BYMINUTE (a single time), and an end as UNTIL (a date) or COUNT. Text is parsed into this once, where it enters
 // (the CLI, MCP, the window, an AI answer, the database), so nothing past
 // that boundary handles rule strings.
 //
@@ -45,12 +45,18 @@ struct Recurrence {
     int monthDay = 0;  // monthly and yearly: 1..31, clamped to the month's last day
     int month = 0;     // yearly: 1..12
     int weekStart = 1; // WKST, 1 = Monday or 7 = Sunday: where a week begins for INTERVAL > 1
+    // BYHOUR and BYMINUTE: the wall time the series keeps when this
+    // occurrence's own was moved out of a daylight saving gap (02:30 became
+    // 03:00), so the next one is at 02:30 again. Invalid otherwise: the
+    // task's own time is the series'.
+    QTime time;
 
     End end = Forever{};
 
     bool operator==(const Recurrence &o) const {
         return frequency == o.frequency && interval == o.interval && weekdays == o.weekdays
-               && monthDay == o.monthDay && month == o.month && weekStart == o.weekStart && end == o.end;
+               && monthDay == o.monthDay && month == o.month && weekStart == o.weekStart && time == o.time
+               && end == o.end;
     }
     bool operator!=(const Recurrence &o) const { return !(*this == o); }
 

@@ -12,9 +12,11 @@
 #include "actions.h"
 #include "cli.h"
 #include "datewords.h"
+#include "ics.h"
 #include "mcp.h"
 #include "recurrence.h"
 #include "reminders.h"
+#include "snapshot.h"
 #include "store.h"
 #include "task.h"
 #include "uilanguage.h"
@@ -86,6 +88,7 @@ private slots:
         QTest::newRow("yearly") << "FREQ=YEARLY;BYMONTHDAY=29;BYMONTH=2" << "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29";
         // A date-time UNTIL keeps its local date (23:59 UTC is the next day here).
         QTest::newRow("until utc") << "FREQ=DAILY;UNTIL=20261130T235959Z" << "FREQ=DAILY;UNTIL=20261201";
+        QTest::newRow("time") << "FREQ=DAILY;BYMINUTE=30;BYHOUR=2" << "FREQ=DAILY;BYHOUR=2;BYMINUTE=30";
     }
     void ruleTextIsCanonical() {
         QFETCH(QString, input);
@@ -112,6 +115,8 @@ private slots:
         QTest::newRow("two monthdays") << "FREQ=MONTHLY;BYMONTHDAY=1,15" << "BYMONTHDAY";
         QTest::newRow("bad until") << "FREQ=DAILY;UNTIL=tomorrow" << "UNTIL";
         QTest::newRow("twice") << "FREQ=DAILY;FREQ=WEEKLY" << "FREQ twice";
+        QTest::newRow("hour alone") << "FREQ=DAILY;BYHOUR=9" << "BYHOUR and BYMINUTE";
+        QTest::newRow("two hours") << "FREQ=DAILY;BYHOUR=9,17;BYMINUTE=0" << "BYHOUR and BYMINUTE";
     }
     void ruleTextOutsideTheSubsetIsRefusedByName() {
         QFETCH(QString, input);
@@ -261,6 +266,28 @@ private slots:
         QVERIFY(list[0].shifted);
         QCOMPARE(list[1].start.time(), QTime(2, 30));
         QVERIFY(!list[1].shifted);
+    }
+
+    // Completed through the gap: the occurrence on 28 March is at 03:00, and
+    // its rule keeps 02:30, so the series is back at 02:30 the day after
+    // and does not stay an hour late. Checked against python-dateutil's
+    // expansion of the same RRULE (see the report of this change).
+    void completingThroughTheGapKeepsTheSeriesTime() {
+        QTemporaryDir dir;
+        Store store(dir.filePath("t.db"));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        const Task task = repeating(QDateTime(d(2027, 3, 27), QTime(2, 30)), true, "FREQ=DAILY");
+        QVERIFY(actions.create(task, QStringLiteral("cli")).ok);
+        ActionResult done = actions.setDone(task.id, true, QStringLiteral("cli"), d(2027, 3, 27));
+        QJsonObject next = done.payload["next"].toObject();
+        QCOMPARE(next["start"].toString(), QStringLiteral("2027-03-28T03:00"));
+        QCOMPARE(next["repeat"].toObject()["rule"].toString(), QStringLiteral("FREQ=DAILY;BYHOUR=2;BYMINUTE=30"));
+        QCOMPARE(next["repeat"].toObject()["time"].toString(), QStringLiteral("02:30"));
+        done = actions.setDone(next["id"].toString(), true, QStringLiteral("cli"), d(2027, 3, 28));
+        next = done.payload["next"].toObject();
+        QCOMPARE(next["start"].toString(), QStringLiteral("2027-03-29T02:30"));
+        QCOMPARE(next["repeat"].toObject()["rule"].toString(), QStringLiteral("FREQ=DAILY"));
     }
 
     void untilCountWindowAndLimit() {
@@ -571,6 +598,75 @@ private slots:
     // An approved proposal stores the rule; the user may have typed words
     // over the engine's rule text on the card, and an unreadable one stops
     // the approval as an unreadable date does.
+    // plan.json carries the rule; the calendar feed repeats the event with
+    // an RRULE. A timed series is in the zone's wall time with a VTIMEZONE,
+    // so it does not move an hour at a daylight saving change, and its
+    // UNTIL is a UTC date-time as DTSTART is a date-time (RFC 5545 3.3.10);
+    // an all-day one has a DATE UNTIL. A done occurrence keeps no rule, so
+    // it and its successor never make two series. A rule this build cannot
+    // read gives a single event.
+    void theCalendarFeedRepeatsTheSeries() {
+        QTemporaryDir dir;
+        Store store(dir.filePath("t.db"));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        Task newsletter = repeating(QDateTime(d(2026, 12, 3), QTime(8, 30)), true, "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231");
+        newsletter.durationMinutes = 30;
+        QVERIFY(actions.create(newsletter, QStringLiteral("cli")).ok);
+        Task month = repeating(QDateTime(d(2027, 1, 31), QTime(0, 0)), false, "FREQ=MONTHLY;COUNT=4");
+        month.title = QStringLiteral("Month end report");
+        QVERIFY(actions.create(month, QStringLiteral("cli")).ok);
+        const ActionResult done = actions.setDone(newsletter.id, true, QStringLiteral("cli"), d(2026, 12, 3));
+        QVERIFY(done.ok);
+        const QString next = done.payload["next"].toObject()["id"].toString();
+        // A newer build's rule, written to the database by hand.
+        QSqlQuery query(store.database());
+        QVERIFY(query.exec(QStringLiteral("UPDATE tasks SET repeat_rule='FREQ=MONTHLY;BYDAY=1MO' WHERE id='%1'").arg(month.id)));
+
+        const QJsonObject plan = Snapshot::build(store.tasks(), QDateTime(d(2026, 12, 3), QTime(9, 0)), {}, "en");
+        QCOMPARE(plan["version"].toInt(), 4);
+        QJsonObject exported;
+        for (const QJsonValue &t : plan["tasks"].toArray())
+            if (t.toObject()["id"].toString() == next)
+                exported = t.toObject()["repeat"].toObject();
+        QCOMPARE(exported["rule"].toString(), QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231"));
+        QCOMPARE(exported["until"].toString(), QStringLiteral("2026-12-31"));
+
+        const QString feed = QString::fromUtf8(Ics::calendar(plan)).replace(QStringLiteral("\r\n "), QString());
+        const QStringList lines = feed.split(QStringLiteral("\r\n"));
+        const auto event = [&](const QString &id) {
+            const qsizetype at = lines.indexOf("UID:" + id + "@omaplan");
+            return at < 0 ? QStringList() : lines.mid(at + 1, lines.indexOf(QStringLiteral("END:VEVENT"), at) - at - 1);
+        };
+        QCOMPARE(feed.count(QStringLiteral("BEGIN:VTIMEZONE")), 1);
+        QVERIFY(lines.contains(QStringLiteral("TZID:Europe/Copenhagen")));
+        QVERIFY(lines.contains(QStringLiteral("RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU")));
+        QVERIFY(lines.contains(QStringLiteral("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU")));
+        const QStringList series = event(next);
+        QVERIFY2(series.contains(QStringLiteral("DTSTART;TZID=Europe/Copenhagen:20261210T083000")), qPrintable(series.join('|')));
+        QVERIFY(series.contains(QStringLiteral("DTEND;TZID=Europe/Copenhagen:20261210T090000")));
+        // The end of 31 December in Copenhagen, in UTC.
+        QVERIFY(series.contains(QStringLiteral("RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231T225959Z")));
+        const QStringList finished = event(newsletter.id);
+        QVERIFY(finished.contains(QStringLiteral("DTSTART:20261203T073000Z")));
+        QVERIFY(finished.contains(QStringLiteral("SUMMARY:✓ Newsletter")));
+        QVERIFY(!finished.join('|').contains(QStringLiteral("RRULE")));
+        QCOMPARE(feed.count(QStringLiteral("RRULE:FREQ=WEEKLY")), 1);
+        QVERIFY(!event(month.id).join('|').contains(QStringLiteral("RRULE")));
+
+        // All day: UNTIL is a DATE; the 31st is the last day of shorter months.
+        Task allDay = repeating(QDateTime(d(2027, 1, 31), QTime(0, 0)), false, "FREQ=MONTHLY;UNTIL=20270630");
+        const QJsonObject dayPlan = Snapshot::build({allDay}, QDateTime(d(2026, 12, 3), QTime(9, 0)), {}, "en");
+        const QString dayFeed = QString::fromUtf8(Ics::calendar(dayPlan));
+        QVERIFY2(dayFeed.contains(QStringLiteral("RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1;UNTIL=20270630\r\n")),
+                 qPrintable(dayFeed));
+        QVERIFY(!dayFeed.contains(QStringLiteral("VTIMEZONE")));
+        // A plan without a repeating task is the feed it always was.
+        Task plain = allDay;
+        plain.repeat = std::monostate{};
+        QVERIFY(!Ics::calendar(Snapshot::build({plain}, QDateTime(d(2026, 12, 3), QTime(9, 0)), {}, "en")).contains("RRULE"));
+    }
+
     void approvingAProposalStoresItsRule() {
         QTemporaryDir dir;
         Store store(dir.filePath("t.db"));
@@ -606,7 +702,8 @@ private slots:
         QCOMPARE(created["repeat"].toObject(),
                  (QJsonObject{{"rule", "FREQ=WEEKLY;BYDAY=TH"}, {"supported", true}, {"frequency", "weekly"},
                               {"interval", 1}, {"weekdays", QJsonArray{"thursday"}}, {"month_day", QJsonValue()},
-                              {"month", QJsonValue()}, {"until", QJsonValue()}, {"count", QJsonValue()}}));
+                              {"month", QJsonValue()}, {"time", QJsonValue()}, {"until", QJsonValue()},
+                              {"count", QJsonValue()}}));
         out.clear();
         QCOMPARE(cli(store, {"show", id}, &out, &err), 0);
         QVERIFY2(out.contains(QStringLiteral("repeat: Every Thursday")), qPrintable(out));

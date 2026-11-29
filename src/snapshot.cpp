@@ -136,6 +136,8 @@ QJsonObject build(const QList<Task> &tasks, const QDateTime &exported, const QJs
         for (const QString &g : task.guesses)
             guesses.append(guessKey(g));
         o["guessed"] = guesses;
+        if (hasRepeat(task.repeat))
+            o["repeat"] = repeatToJson(task.repeat);
         o["source"] = task.captureId.isEmpty() ? QJsonValue() : QJsonValue(task.captureId);
         o["created"] = withOffset(task.created.isValid() ? task.created : exported);
         o["modified"] = withOffset(task.modified.isValid() ? task.modified : exported);
@@ -143,7 +145,7 @@ QJsonObject build(const QList<Task> &tasks, const QDateTime &exported, const QJs
     }
     QJsonObject plan;
     plan["format"] = QStringLiteral("omaplan-plan");
-    plan["version"] = 3;
+    plan["version"] = 4;
     plan["exported"] = withOffset(exported);
     const QString zone = QString::fromUtf8(QTimeZone::systemTimeZoneId());
     plan["timezone"] = zone.isEmpty() ? QStringLiteral("UTC") : zone;

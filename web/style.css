@@ -288,6 +288,10 @@ body:has(#timeline.active) .views a[href="#timeline"],
   font-style: italic;
 }
 
+.repeat {
+  white-space: nowrap;
+}
+
 .badge {
   border-radius: min(3px, var(--radius));
   padding: 0.05rem 0.5rem;

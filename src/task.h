@@ -54,9 +54,19 @@ struct Task {
     static Task fromJson(const QJsonObject &json, bool *ok = nullptr);
 };
 
+// The rule as --json, MCP and plan.json show it: {rule, supported,
+// frequency, interval, weekdays, month_day, month, time, until, count}, so a
+// reader need not parse RRULE; a rule this build cannot read has only its
+// text and "supported": false. Null without a rule.
+QJsonValue repeatToJson(const Repeat &repeat);
+
 // The date a repeating task's series stands on: its start, else its
 // deadline; invalid for a task with neither (which may not repeat).
 QDate seriesDate(const Task &task);
+
+// The wall time on seriesDate(): the start's, else the deadline's; invalid
+// when that date has no time.
+QTime timeOfSeries(const Task &task);
 
 // One later occurrence of a repeating task. The start keeps the task's wall
 // time and the deadline its distance from the start, in days.

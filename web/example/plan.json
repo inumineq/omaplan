@@ -1,6 +1,6 @@
 {
   "format": "omaplan-plan",
-  "version": 3,
+  "version": 4,
   "exported": "2026-11-23T13:57:00+01:00",
   "timezone": "Europe/Copenhagen",
   "language": "en",
@@ -311,6 +311,18 @@
       "duration_min": 30,
       "deadline": "2026-12-03",
       "guessed": [],
+      "repeat": {
+        "rule": "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231",
+        "supported": true,
+        "frequency": "weekly",
+        "interval": 1,
+        "weekdays": ["thursday"],
+        "month_day": null,
+        "month": null,
+        "time": null,
+        "until": "2026-12-31",
+        "count": null
+      },
       "source": "c0ffee00-1234-4abc-8def-000000000009",
       "created": "2026-11-28T17:36:00+01:00",
       "modified": "2026-11-28T17:36:00+01:00"

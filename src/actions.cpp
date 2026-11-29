@@ -220,6 +220,10 @@ ActionResult Actions::setDone(const QString &id, bool done, const QString &sourc
             successor.guesses.removeAll(QStringLiteral("start"));
             successor.guesses.removeAll(QStringLiteral("deadline"));
             Recurrence carried = rule->pinnedTo(seriesDate(task));
+            // An occurrence moved out of a daylight saving gap keeps the
+            // series' time in its rule, so the one after it is back at it.
+            const QTime seriesTime = rule->time.isValid() ? rule->time : timeOfSeries(task);
+            carried.time = timeOfSeries(successor) != seriesTime ? seriesTime : QTime();
             // COUNT counts the skipped occurrences too: they were the series'.
             if (auto *count = std::get_if<Recurrence::Count>(&carried.end))
                 count->occurrences -= o.index;

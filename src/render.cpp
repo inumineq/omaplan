@@ -94,6 +94,7 @@ struct Item {
     QString id, title, notes, project, status, start, deadline;
     int priority = 3;
     int duration = 0;
+    bool repeats = false;
     QStringList guessed;
 };
 
@@ -251,6 +252,8 @@ QString renderTask(const Item &o, const Texts &t) {
                 + esc(fill(t["deadline"], {{QStringLiteral("date"), formatDeadline(t, o.deadline)}})) + "</span>";
     if (o.duration)
         meta += "<span class=\"duration\">" + esc(formatDuration(t, o.duration)) + "</span>";
+    if (o.repeats)
+        meta += "<span class=\"repeat\">" + esc(t["repeats"]) + "</span>";
     if (!o.guessed.isEmpty()) {
         const QJsonObject names = t.json.value(QLatin1String("guessNames")).toObject();
         QStringList fields;
@@ -633,6 +636,7 @@ QList<Item> itemsOf(const QJsonObject &plan) {
         o.start = json.value("start").toString();
         o.deadline = json.value("deadline").toString();
         o.duration = std::max(0, json.value("duration_min").toInt(0));
+        o.repeats = json.value("repeat").isObject();
         for (const QJsonValue &g : json.value("guessed").toArray())
             o.guessed << g.toString();
         items << o;

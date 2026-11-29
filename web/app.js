@@ -219,6 +219,7 @@ function renderTask(o, t) {
   if (o.project) meta.push('<span class="project-tag">' + esc(o.project) + '</span>');
   if (o.deadline) meta.push('<span class="deadline">' + esc(fill(t.deadline, { date: formatDeadline(t, o.deadline) })) + '</span>');
   if (o.duration_min) meta.push('<span class="duration">' + esc(formatDuration(t, o.duration_min)) + '</span>');
+  if (o.repeat && typeof o.repeat === 'object') meta.push('<span class="repeat">' + esc(t.repeats) + '</span>');
   if (o.guessed && o.guessed.length) {
     const fields = o.guessed.map((g) => t.guessNames[g] || g).join(', ');
     meta.push('<span class="guessed">' + esc(fill(t.guessed, { fields })) + '</span>');

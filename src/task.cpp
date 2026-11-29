@@ -114,7 +114,7 @@ static QDateTime fromIso(const QString &text, bool hasTime) {
 // The rule as --json and MCP show it: its text plus each part typed, so an
 // agent need not parse RRULE. Null without a rule; a rule this build cannot
 // read has only its text and "supported": false.
-static QJsonValue repeatJson(const Repeat &repeat) {
+QJsonValue repeatToJson(const Repeat &repeat) {
     if (const auto *kept = std::get_if<UnsupportedRule>(&repeat))
         return QJsonObject{{"rule", kept->text}, {"supported", false}};
     const auto *rule = std::get_if<Recurrence>(&repeat);
@@ -136,6 +136,7 @@ static QJsonValue repeatJson(const Repeat &repeat) {
         {"weekdays", weekdays},
         {"month_day", rule->monthDay ? QJsonValue(rule->monthDay) : QJsonValue()},
         {"month", rule->month ? QJsonValue(rule->month) : QJsonValue()},
+        {"time", rule->time.isValid() ? QJsonValue(rule->time.toString(QStringLiteral("HH:mm"))) : QJsonValue()},
         {"until", until ? QJsonValue(until->last.toString(Qt::ISODate)) : QJsonValue()},
         {"count", count ? QJsonValue(count->occurrences) : QJsonValue()},
     };
@@ -160,7 +161,7 @@ QJsonObject Task::toJson() const {
     json["deadline_has_time"] = deadlineHasTime;
     json["guessed"] = guessArray;
     json["capture_id"] = captureId;
-    json["repeat"] = repeatJson(repeat);
+    json["repeat"] = repeatToJson(repeat);
     json["created"] = toIso(created, true);
     json["modified"] = toIso(modified, true);
     return json;

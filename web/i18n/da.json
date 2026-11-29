@@ -38,6 +38,7 @@
   "allDay": "heldag",
   "deadline": "frist {date}",
   "deadlineTitle": "frist: {date} – {title}",
+  "repeats": "↻ gentages",
   "guessed": "gæt: {fields}",
   "guessNames": {"start": "start", "duration_min": "varighed", "deadline": "frist", "project": "projekt", "priority": "prioritet"},
   "done": "færdig",

@@ -38,6 +38,7 @@
   "allDay": "all day",
   "deadline": "deadline {date}",
   "deadlineTitle": "deadline: {date} – {title}",
+  "repeats": "↻ repeats",
   "guessed": "guessed: {fields}",
   "guessNames": {"start": "start", "duration_min": "duration", "deadline": "deadline", "project": "project", "priority": "priority"},
   "done": "done",

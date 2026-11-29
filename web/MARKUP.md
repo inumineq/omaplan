@@ -131,7 +131,7 @@ Every view shows tasks with the same `<li>`:
 ```html
 <li class="task status-todo" data-id="…uuid…" data-priority="1" data-project="Blog">
   <p class="task-row"><span class="time">09:00–10:30</span><span class="task-title">Meeting with Client A</span></p>
-  <p class="task-meta"><span class="project-tag">Blog</span><span class="deadline">deadline Friday 27 November 2026</span><span class="duration">1 h 30 min</span><span class="guessed">guessed: start, duration</span><span class="badge badge-p1">P1</span><span class="badge badge-done">done</span></p>
+  <p class="task-meta"><span class="project-tag">Blog</span><span class="deadline">deadline Friday 27 November 2026</span><span class="duration">1 h 30 min</span><span class="repeat">↻ repeats</span><span class="guessed">guessed: start, duration</span><span class="badge badge-p1">P1</span><span class="badge badge-done">done</span></p>
   <details class="notes"><summary>Notes</summary><p>…</p></details>
 </li>
 ```
@@ -142,7 +142,8 @@ Every view shows tasks with the same `<li>`:
   project tag; a timeline `.bar` of the task carries the same `data-color` (before `title`) and is filled with it.
 - `.time` = `HH:MM–HH:MM` (or `HH:MM` without a duration); all-day tasks have `.time.time-all-day` with the text
   `all day`; tasks without a date have `.time.time-none` with the text `no date`.
-- `.task-meta` holds only the fields that exist: `project-tag`, `deadline`, `duration`, `guessed` (the field
+- `.task-meta` holds only the fields that exist: `project-tag`, `deadline`, `duration`, `repeat` (the text
+  `↻ repeats`, when the task has a `repeat` object), `guessed` (the field
   names come from the dictionary's `guessNames`: `duration_min` → `duration`), `badge-p1|p2|p3`, and
   `badge-done` when done.
 - `notes` only when the task has notes.
