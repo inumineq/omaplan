@@ -65,6 +65,61 @@ The fields follow the task model in SPEC.md:
   rounded to whole hours, at least 08–18. The full rule is in `web/MARKUP.md`.
 - Order within a day: tasks with a time first (by time), then all-day tasks, then priority, then title.
 
+## Calendar feed: `plan.ics`
+
+`omaplan serve` also serves the plan as an iCalendar feed (RFC 5545) at `/plan.ics`, with the content type
+`text/calendar; charset=utf-8` and the same headers, limits and methods (GET, HEAD) as the other routes. It is made
+from `plan.json` on every request (`Ics::calendar` in `src/ics.cpp`), so the server still never reads the database,
+and a snapshot copied to another machine serves the same feed. `omaplan ics` prints the same bytes; `omaplan ics
+<path>` writes them atomically with mode 0600. A missing `plan.json` gives 404, one that is no Omaplan snapshot 500.
+
+The feed is **read-only**: Omaplan reads nothing back from a calendar app. It has the same lack of authentication as
+the page: access to the address is access to the plan.
+
+### What a task becomes
+
+| Task in `plan.json` | Event |
+|---|---|
+| `start` with a time | timed `VEVENT`: `DTSTART` = `start`, `DTEND` = `start` + `duration_min`, or + 30 minutes without one (the timeline's default) |
+| `start` without a time | all-day `VEVENT` on that day (`DTSTART;VALUE=DATE`, `DTEND` the day after), even with a `duration_min` |
+| no `start`, but a `deadline` | all-day `VEVENT` on the deadline's day, `SUMMARY` "Deadline: *title*" |
+| neither `start` nor `deadline` | left out |
+| `status` `"done"` | the same event, `SUMMARY` prefixed with "✓ " |
+
+Every event also has:
+
+- `UID` = `<id>@omaplan`, so a calendar app updates the event instead of adding a new one.
+- `DTSTAMP` = `modified` in UTC (`exported` when a task has none), never the time of the request.
+- `DESCRIPTION` = `notes`, then "Deadline: `YYYY-MM-DD`" or "Deadline: `YYYY-MM-DD HH:MM`" when the task has a
+  deadline. Left out when both are empty.
+- `CATEGORIES` = `project`, when there is one.
+- `PRIORITY` = 1, 5 or 9 for priority 1, 2 or 3 (iCalendar's high, medium and low).
+
+"Deadline:" is a CLI string (`src/i18n/`), so it is in the interface language of the process writing the feed.
+The task order is the order of `tasks`. The calendar has `VERSION:2.0`, `PRODID:-//Omaplan//Omaplan//EN`,
+`CALSCALE:GREGORIAN`, `METHOD:PUBLISH`, `X-WR-CALNAME:Omaplan`, and asks to be refreshed hourly
+(`REFRESH-INTERVAL;VALUE=DURATION:PT1H`, `X-PUBLISHED-TTL:PT1H`).
+
+### Decisions and limits
+
+- **Times are UTC.** `start` is local wall time in the plan's `timezone`; the feed converts it to UTC (`…Z`), which
+  every calendar app reads the same way and shows in the device's zone. Floating times are read in whatever zone
+  the app picks (some take UTC), and `TZID` would need a `VTIMEZONE` with the zone's rules written out. The
+  conversion is only as right as `timezone`: a snapshot written on a machine set to the wrong zone gives wrong
+  times. All-day events are dates and have no zone.
+- **Done tasks stay** with a "✓ " prefix rather than `STATUS:COMPLETED`, which `VEVENT` does not have (only
+  `VTODO`, which few phone calendars show). Leaving out past done tasks would make the feed depend on today's date
+  and change every night with no change to the plan.
+- **One event per task.** A task with both a start and a deadline is one event at its start, with the deadline in
+  the description; the timeline's span from start to a later deadline is not repeated as a multi-day event.
+- **Deterministic:** the output depends only on the plan's tasks and `timezone` (and `exported` for a task without
+  `modified`), so an unchanged plan gives byte-identical output, whenever and wherever it is made.
+- **Untrusted text:** titles, notes and project names may come from an AI or an agent. In every text value `\`,
+  `;`, `,` and line breaks are escaped (`\\`, `\;`, `\,`, `\n`) and other control characters are dropped, so no
+  text can end its property or start another. Lines end in CRLF and are folded at 75 octets, never inside a UTF-8
+  sequence.
+- An empty plan is a calendar without events.
+
 ## Version history
 
 - **2**: English keys (`exported`, `timezone`, `language`, `theme`, `tasks`; per task `title`, `notes`,
