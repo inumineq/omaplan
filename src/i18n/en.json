@@ -95,6 +95,7 @@
   "Edit task": "Edit task",
   "Endpoint": "Endpoint",
   "Engine '%1' exited with code %2.%3": "Engine '%1' exited with code %2.%3",
+  "Engine '%1' wrote more than 1 MiB; Omaplan stopped it.": "Engine '%1' wrote more than 1 MiB; Omaplan stopped it.",
   "Engine 'command' needs a command in ~/.config/omaplan/config.toml: [engine]\ncommand = \"...\"": "Engine 'command' needs a command in ~/.config/omaplan/config.toml: [engine]\ncommand = \"...\"",
   "Engine: %1": "Engine: %1",
   "Esc closes": "Esc closes",

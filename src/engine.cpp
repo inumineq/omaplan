@@ -108,6 +108,7 @@ QProcess *AiEngine::launch(const QString &program, const QStringList &arguments,
     if (!workingDirectory.isEmpty())
         m_process->setWorkingDirectory(workingDirectory);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &AiEngine::onProcessReadyRead);
+    connect(m_process, &QProcess::readyReadStandardError, this, &AiEngine::onProcessReadyReadError);
     connect(m_process, &QProcess::finished, this, &AiEngine::onProcessFinished);
     connect(m_process, &QProcess::errorOccurred, this, &AiEngine::onProcessErrorOccurred);
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
@@ -125,8 +126,25 @@ QProcess *AiEngine::launch(const QString &program, const QStringList &arguments,
 
 void AiEngine::onProcessReadyRead()
 {
-    if (m_process)
-        m_stdout += m_process->readAllStandardOutput();
+    if (!m_process)
+        return;
+    m_stdout += m_process->readAllStandardOutput();
+    if (m_stdout.size() > maxOutputBytes)
+        failTooLarge();
+}
+
+void AiEngine::onProcessReadyReadError()
+{
+    if (!m_process)
+        return;
+    m_stderr += m_process->readAllStandardError();
+    if (m_stderr.size() > maxOutputBytes)
+        failTooLarge();
+}
+
+void AiEngine::failTooLarge()
+{
+    fail(tr("Engine '%1' wrote more than 1 MiB; Omaplan stopped it.").arg(displayName()));
 }
 
 void AiEngine::onProcessErrorOccurred(QProcess::ProcessError error)
@@ -150,6 +168,10 @@ void AiEngine::onProcessFinished(int exitCode, QProcess::ExitStatus status)
     if (m_process) {
         m_stdout += m_process->readAllStandardOutput();
         m_stderr += m_process->readAllStandardError();
+    }
+    if (m_stdout.size() > maxOutputBytes || m_stderr.size() > maxOutputBytes) {
+        failTooLarge();
+        return;
     }
     if (status != QProcess::NormalExit || exitCode != 0) {
         QString err = QString::fromUtf8(m_stderr).trimmed();

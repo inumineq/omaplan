@@ -95,6 +95,7 @@
   "Edit task": "Ret opgave",
   "Endpoint": "Endpoint",
   "Engine '%1' exited with code %2.%3": "Motoren '%1' afsluttede med kode %2.%3",
+  "Engine '%1' wrote more than 1 MiB; Omaplan stopped it.": "Motoren '%1' skrev mere end 1 MiB; Omaplan stoppede den.",
   "Engine 'command' needs a command in ~/.config/omaplan/config.toml: [engine]\ncommand = \"...\"": "Motoren 'command' skal have en kommando i ~/.config/omaplan/config.toml: [engine]\ncommand = \"...\"",
   "Engine: %1": "Motor: %1",
   "Esc closes": "Esc lukker",

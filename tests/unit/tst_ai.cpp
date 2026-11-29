@@ -766,6 +766,19 @@ private slots:
         QVERIFY2(error.contains(QStringLiteral("noget gik galt")), qPrintable(error));
     }
 
+    // Output past 1 MiB on stdout or stderr is no plan: the run fails at
+    // the limit instead of buffering without end.
+    void commandEngineOutputIsBounded()
+    {
+        for (const QString &command : {QStringLiteral("head -c 2000000 /dev/zero"),
+                                       QStringLiteral("sh -c \"head -c 2000000 /dev/zero >&2; exit 1\"")}) {
+            auto engine = createCommandEngine(command);
+            QString error;
+            QVERIFY(!runEngine(*engine, QStringLiteral("x"), nullptr, &error));
+            QVERIFY2(error.contains(QStringLiteral("1 MiB")) && error.size() < 1000, qPrintable(error.left(200)));
+        }
+    }
+
     void commandEngineTimeoutKillsProcess()
     {
         auto engine = createCommandEngine(QStringLiteral("sleep 30")); // not an AI
@@ -1242,6 +1255,17 @@ private slots:
         QCOMPARE(AppConfig::load(config).engine, QStringLiteral("vibe"));
         QCOMPARE(AppConfig::load(config).localApi, QStringLiteral("openai"));
         qunsetenv("OMAPLAN_OMARCHY_HOME");
+    }
+
+    void localEngineAnswerIsBounded()
+    {
+        FakeHttpServer srv;
+        srv.responseBody = QByteArray(2 * 1024 * 1024, 'x');
+        QVERIFY(srv.listen());
+        auto engine = createLocalEngine(srv.endpoint(), QStringLiteral("test-model"), QStringLiteral("ollama"));
+        QString error;
+        QVERIFY(!runEngine(*engine, QStringLiteral("x"), nullptr, &error));
+        QVERIFY2(error.contains(QStringLiteral("1 MiB")) && error.size() < 1000, qPrintable(error.left(200)));
     }
 
     void localEngineTruncationFailsWithRaw()
