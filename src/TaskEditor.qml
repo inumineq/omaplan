@@ -196,7 +196,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(620, parent.width - 48)
         height: form.implicitHeight + 40
-        radius: Math.min(8, theme.radius)
+        radius: theme.radius
         color: theme.surface
         border.color: theme.accent
         MouseArea { anchors.fill: parent }

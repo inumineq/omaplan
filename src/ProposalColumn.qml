@@ -13,7 +13,7 @@ Rectangle {
     readonly property var info: view.columns[col] || ({ state: "waiting", tasks: [], unclear: [] })
     readonly property bool chosen: view.comparing && view.selected === col
 
-    radius: Math.min(6, theme.radius)
+    radius: theme.radius
     color: theme.background
     border.color: chosen ? theme.accent : theme.border
     border.width: chosen ? 2 : 1

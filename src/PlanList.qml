@@ -101,6 +101,15 @@ Item {
                     topInset: 0
                     bottomInset: 0
                     font.pixelSize: Math.round(12 * theme.textScale)
+                    // Rounded like the windows; not inherited, so the popup too,
+                    // whose Material background has a fixed radius of its own.
+                    Material.roundedScale: theme.radius
+                    popup.Material.roundedScale: theme.radius
+                    popup.background: Rectangle {
+                        radius: theme.radius
+                        color: theme.surface
+                        border.color: theme.border
+                    }
                     // Flat like the choices beside it, not Material's outlined field.
                     background: Rectangle {
                         radius: Math.min(4, theme.radius)

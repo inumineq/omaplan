@@ -232,7 +232,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(780, parent.width - 48)
         height: Math.min(content.implicitHeight + 40, parent.height - 48)
-        radius: Math.min(8, theme.radius)
+        radius: theme.radius
         color: theme.surface
         border.color: theme.accent
         MouseArea { anchors.fill: parent }

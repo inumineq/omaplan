@@ -208,7 +208,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(overlay.comparing ? 1240 : 780, parent.width - 32)
         height: parent.height - 48
-        radius: Math.min(8, theme.radius)
+        radius: theme.radius
         color: theme.surface
         border.color: theme.accent
 
