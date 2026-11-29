@@ -6,8 +6,8 @@ import QtQuick.Layouts
 
 // Edit a task (e, Enter or double-click) or create one yourself without AI
 // (a). Dates are written as in the CLI ("friday 10", "2026-12-01 14:30") and
-// shown while typing. Enter or Ctrl+Enter saves, Esc cancels,
-// Ctrl+Delete deletes.
+// shown while typing. Enter or Ctrl+Enter saves, Esc cancels (asking first
+// when something was changed), Ctrl+Delete deletes.
 Rectangle {
     id: editor
     color: Qt.alpha(theme.background, 0.82) // a scrim in the theme's own colour, light or dark
@@ -64,6 +64,16 @@ Rectangle {
         titleField.input.selectAll()
     }
     function close() { visible = false }
+    // Esc and Cancel: closes at once when nothing would be lost, else asks.
+    function cancel() {
+        if (!dirty) {
+            close()
+            return
+        }
+        confirm.ask(qsTr("Discard your changes?"),
+                    taskId === "" ? qsTr("The new task has not been added.") : qsTr("The task has changes that are not saved."),
+                    qsTr("Discard"), qsTr("Keep editing"), editor.close)
+    }
 
     function fields() {
         return {
@@ -88,6 +98,11 @@ Rectangle {
                 changed[key] = now[key]
         return changed
     }
+    // Whether closing now loses anything: a change to the task, or for a new
+    // task anything filled in at all.
+    readonly property bool dirty: visible && (taskId !== "" ? Object.keys(changedFields()).length > 0
+        : [titleField.text, startField.text, durationField.text, deadlineField.text, projectField.text, notes.text]
+              .some(text => text.trim() !== "") || priority !== 3 || done)
     function save() {
         if (taskId !== "" && Object.keys(changedFields()).length === 0) {
             visible = false
@@ -115,14 +130,16 @@ Rectangle {
     }
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: editor.visible; onActivated: editor.save() }
-    Shortcut { sequence: "Esc"; enabled: editor.visible; onActivated: editor.close() }
+    Shortcut { sequence: "Esc"; enabled: editor.visible; onActivated: editor.cancel() }
     Shortcut { sequence: "Ctrl+Delete"; enabled: editor.visible && editor.taskId !== ""; onActivated: editor.remove() }
     Shortcut { sequence: "Alt+1"; enabled: editor.visible; onActivated: editor.priority = 1 }
     Shortcut { sequence: "Alt+2"; enabled: editor.visible; onActivated: editor.priority = 2 }
     Shortcut { sequence: "Alt+3"; enabled: editor.visible; onActivated: editor.priority = 3 }
     Shortcut { sequence: "Alt+X"; enabled: editor.visible; onActivated: editor.done = !editor.done }
 
-    MouseArea { anchors.fill: parent; onClicked: editor.close() }
+    // Modal: a click beside the form neither reaches the views nor throws
+    // the edits away.
+    MouseArea { anchors.fill: parent }
 
     // A labelled field; date fields show how the text will be read.
     component Field: ColumnLayout {
@@ -268,7 +285,7 @@ Rectangle {
                     keyInline: true
                     onClicked: editor.remove()
                 }
-                HeaderButton { text: qsTr("Cancel"); keyHint: "Esc"; keyInline: true; onClicked: editor.close() }
+                HeaderButton { text: qsTr("Cancel"); keyHint: "Esc"; keyInline: true; onClicked: editor.cancel() }
                 HeaderButton { text: qsTr("Save"); keyHint: "Enter"; keyInline: true; primary: true; onClicked: editor.save() }
             }
             Text {

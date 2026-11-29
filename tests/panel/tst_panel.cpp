@@ -674,6 +674,52 @@ private slots:
         pump(100);
     }
 
+    // The editor never throws edits away unasked: a click beside the form
+    // does nothing, Esc asks, and Esc on the question keeps editing. Esc
+    // closes at once when nothing changed.
+    void editorAsksBeforeDiscardingEdits() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QVERIFY(editor && confirm);
+        Task t;
+        t.title = QStringLiteral("Edit me");
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        pump();
+
+        QMetaObject::invokeMethod(root, "editTask", Q_ARG(QVariant, id));
+        pump();
+        key(Qt::Key_Escape);
+        QVERIFY2(!editor->isVisible(), "nothing changed, yet Esc did not close");
+
+        QMetaObject::invokeMethod(root, "editTask", Q_ARG(QVariant, id));
+        pump();
+        type(QStringLiteral("Edited"));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, QPoint(8, m_window->height() - 8));
+        pump();
+        QVERIFY2(editor->isVisible(), "a click beside the form closed the editor");
+        key(Qt::Key_Escape);
+        QVERIFY(editor->isVisible());
+        QVERIFY(confirm->isVisible());
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape); // the question's Esc keeps editing
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(editor->isVisible());
+        type(QStringLiteral(" more"));
+        QVERIFY(hasText(editor, QStringLiteral("Edited more")));
+
+        key(Qt::Key_Escape);
+        key(Qt::Key_Tab); // to Discard
+        QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+        key(Qt::Key_Return);
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(m_actions->show(id).payload.value("task").toObject().value("title").toString(), QStringLiteral("Edit me"));
+        QVERIFY(!root->property("modal").toBool());
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        pump();
+    }
+
     // A proposal, and the user's edits to it, are never thrown away unasked:
     // Ctrl+R and Ctrl+E do nothing while there is one, and Esc asks. Once
     // every engine failed, they try again and open the editor. No engine runs.
