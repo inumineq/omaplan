@@ -560,6 +560,131 @@ private slots:
         pump(100);
     }
 
+    // The open tasks without a date wait above the week: dragged onto a time
+    // (refused in the daylight saving gap, as every drop is) or a day, or
+    // picked with j/k and put on the week shown with Shift+arrows, they are
+    // scheduled, and Ctrl+Z makes them undated again. u hides them, and j/k
+    // skip them then. Many of them scroll in two rows; none take no room.
+    void undatedTasksAreScheduledFromTheWeek() {
+        const QByteArray oldTz = qgetenv("TZ");
+        qputenv("TZ", "Europe/Copenhagen");
+        tzset();
+        const QDate gapDay(2027, 3, 28); // a Sunday; 02:00-03:00 does not exist
+        const QDate monday = gapDay.addDays(-6);
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QVERIFY(calendar);
+        Task t;
+        t.title = QStringLiteral("Sort the photo archive");
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(gapDay, QTime(0, 0)));
+        pump(300);
+        const auto start = [&] { return m_actions->show(id).payload.value("task").toObject().value("start").toString(); };
+        QQuickItem *grid = item(QStringLiteral("weekGrid"));
+        QQuickItem *strip = item(QStringLiteral("undatedFlick"));
+        QVERIFY(grid && strip);
+        QQuickItem *gridFlick = grid->parentItem()->parentItem();
+        QVERIFY(gridFlick && gridFlick->inherits("QQuickFlickable"));
+        // Drags the task's chip in the strip to the middle of `target`, or
+        // to a point in the grid, with the grid scrolled to the top.
+        const auto dragTo = [&](QQuickItem *target, const QPointF &inGrid) {
+            QPointer<QQuickItem> chip;
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(strip, t.title)) && chip->width() > 0, 3000);
+            gridFlick->setProperty("contentY", 0);
+            pump(50);
+            const QPoint from = chip->mapToScene(QPointF(4, 4)).toPoint();
+            const QPoint to = target ? target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint()
+                                     : grid->mapToScene(inGrid + QPointF(0, 4)).toPoint();
+            QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 8; ++step) {
+                QTest::mouseMove(m_window, from + (to - from) * step / 8);
+                pump(20);
+            }
+            QTest::mouseRelease(m_window, Qt::LeftButton, {}, to);
+            pump(300);
+        };
+        const qreal gutter = calendar->property("gutter").toReal();
+        const qreal weekCol = calendar->property("weekCol").toReal();
+        const qreal hourHeight = calendar->property("hourHeight").toReal();
+        const auto at = [&](int day, int minutes) {
+            return QPointF(gutter + (day + 0.5) * weekCol, minutes / 60.0 * hourHeight);
+        };
+
+        dragTo(nullptr, at(6, 150)); // Sunday 02:30
+        QCOMPARE(start(), QString());
+        QVERIFY2(hasText(m_window->contentItem(),
+                         QRegularExpression(QStringLiteral("^02:30 does not exist on 2027-03-28 \\(daylight saving time\\)"))),
+                 "no error for the drop into the gap");
+        dragTo(nullptr, at(2, 9 * 60)); // Wednesday 09:00
+        QCOMPARE(start(), QStringLiteral("2027-03-24T09:00"));
+        QVERIFY(!textItem(strip, t.title));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+        // Onto a day's header: the day, without a time.
+        QQuickItem *tuesday = item(QStringLiteral("weekLoad:2027-03-23"));
+        QVERIFY(tuesday);
+        dragTo(tuesday, {});
+        QCOMPARE(start(), QStringLiteral("2027-03-23"));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+
+        // From the keyboard: j reaches it in the strip, Shift+→ puts it on
+        // the week's first day (today is not in it), Shift+↓ at 09:00.
+        const auto selectIt = [&] {
+            root->setProperty("selectedId", QString());
+            for (int i = 0; i < 30 && root->property("selectedId").toString() != id; ++i)
+                key(Qt::Key_J);
+            return root->property("selectedId").toString() == id;
+        };
+        QVERIFY(selectIt());
+        key(Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(start(), monday.toString(Qt::ISODate));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+        QVERIFY(selectIt());
+        key(Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(start(), monday.toString(Qt::ISODate) + QStringLiteral("T09:00"));
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(start(), QString());
+
+        // u hides the strip, and j/k no longer stop on it.
+        key(Qt::Key_U);
+        QVERIFY(!strip->isVisible());
+        QVERIFY(!selectIt());
+        key(Qt::Key_U);
+        QVERIFY(strip->isVisible());
+
+        // Many: two rows that scroll, and the week keeps its room.
+        QStringList many;
+        for (int i = 0; i < 40; ++i) {
+            Task more;
+            more.title = QStringLiteral("Undated task %1").arg(i + 1);
+            many << m_actions->create(more, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        }
+        pump(200);
+        const qreal chipHeight = calendar->property("stripChipHeight").toReal();
+        QVERIFY2(strip->height() <= 2 * chipHeight + 4 + 0.5, qPrintable(QString::number(strip->height())));
+        QVERIFY(strip->property("contentHeight").toReal() > strip->height());
+        QVERIFY2(gridFlick->height() >= 8 * hourHeight, qPrintable(QString::number(gridFlick->height())));
+        // None: no strip at all.
+        for (const QString &other : std::as_const(many))
+            QVERIFY(m_actions->remove(other, QStringLiteral("cli")).ok);
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        pump(200);
+        QVERIFY(!item(QStringLiteral("undatedStrip"))->isVisible());
+
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        if (oldTz.isNull())
+            qunsetenv("TZ");
+        else
+            qputenv("TZ", oldTz);
+        tzset();
+        pump(100);
+    }
+
     // The week opens at 07:00 with that hour's label whole, not cut by the
     // top of the grid, also at a larger text size.
     void weekShowsTheFirstHourLabelWhole() {
@@ -828,6 +953,83 @@ private slots:
         pump(100);
     }
 
+    // The week calendar's and the timeline's day headers show the day's
+    // planned work, following tasks added and finished, whole at a large
+    // text size.
+    void dayHeadersShowThePlannedHours() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QQuickItem *gantt = findType(m_window->contentItem(), "GanttView");
+        QVERIFY(calendar && gantt);
+        // Next week's Monday: no other test's tasks.
+        const QDate monday = QDate::currentDate().addDays(8 - QDate::currentDate().dayOfWeek());
+        const QString day = monday.toString(Qt::ISODate);
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        gantt->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        gantt->setProperty("zoomIndex", 2);
+        pump(200);
+        // In full, as the header says it where there is room and on hover.
+        const auto shown = [&](const QString &view) {
+            QQuickItem *load = item(view + QLatin1Char(':') + day);
+            return load ? load->property("fullText").toString() : QStringLiteral("<none>");
+        };
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QString());
+
+        const auto create = [&](const QString &title, QTime at, int minutes) {
+            Task t;
+            t.title = title;
+            t.start = QDateTime(monday, at);
+            t.startHasTime = true;
+            t.durationMinutes = minutes;
+            return m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        };
+        const QString workshop = create(QStringLiteral("Plan the workshop"), QTime(9, 0), 90);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("1 h 30 min"));
+        const QString call = create(QStringLiteral("Call Client A"), QTime(11, 0), 0);
+        const QString newsletter = create(QStringLiteral("Write newsletter"), QTime(13, 0), 45);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("2 h 15 min +1 without duration"));
+        QVERIFY(m_actions->setDone(workshop, true, QStringLiteral("cli")).ok);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("45 min +1 without duration"));
+
+        root->setProperty("currentView", 3);
+        pump(200);
+        QCOMPARE(shown(QStringLiteral("timelineLoad")), QStringLiteral("45 min +1 without duration"));
+
+        // Larger text: the header says less rather than cutting it off.
+        const QString shell = m_dir.filePath(QStringLiteral("omarchy/shell.toml"));
+        QFile f(shell);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[font]\nbase-size = 18\n");
+        f.close();
+        QTRY_VERIFY_WITH_TIMEOUT(m_theme->textScale() > 1.0, 3000);
+        gantt->setProperty("zoomIndex", 3);
+        pump(200);
+        QList<QQuickItem *> cut;
+        for (const QString &view : {QStringLiteral("timelineLoad"), QStringLiteral("weekLoad")}) {
+            root->setProperty("currentView", view == QLatin1String("weekLoad") ? 1 : 3);
+            pump(200);
+            QQuickItem *load = item(view + QLatin1Char(':') + day);
+            QVERIFY(load && !load->property("text").toString().isEmpty());
+            if (load->property("truncated").toBool())
+                cut << load;
+        }
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE_WITH_TIMEOUT(m_theme->textScale(), 1.0, 3000);
+        for (const QString &id : {workshop, call, newsletter})
+            QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        gantt->setProperty("zoomIndex", 2);
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        gantt->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        pump(100);
+        QVERIFY2(cut.isEmpty(), "a day's planned hours are cut off at a large text size");
+    }
+
     // A plan.json that cannot be written shows in the window's error banner,
     // and goes once a write succeeds again.
     void snapshotErrorShowsInTheWindow() {
@@ -990,6 +1192,89 @@ private slots:
         key(Qt::Key_Escape);
         QVERIFY(!proposal->isVisible());
         QVERIFY(!confirm->isVisible());
+        QMetaObject::invokeMethod(input, "clearDraft");
+        pump();
+    }
+
+    // A discarded proposal comes back with Alt+R in the input, from its
+    // stored answer: the same tasks, the edits made before discarding, and
+    // the engine never runs again. Once approved it no longer reopens, and
+    // undoing the approval makes it reopenable again.
+    void discardedProposalReopensWithoutTheEngine() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QQuickItem *input = findType(m_window->contentItem(), "InputOverlay");
+        QQuickItem *hint = item(QStringLiteral("reopenHint"));
+        QVERIFY(proposal && input && hint);
+        const QString before = fileText();
+        const QString calls = m_dir.filePath(QStringLiteral("engine-calls"));
+        QFile::remove(calls);
+        QFile engine(m_dir.filePath(QStringLiteral("counting.sh")));
+        QVERIFY(engine.open(QIODevice::WriteOnly));
+        engine.write(QStringLiteral("cat >/dev/null; echo run >> %1; echo '{\"tasks\":[{\"title\":\"Write the blog post\"},"
+                                    "{\"title\":\"Call Client A\"}],\"unresolved\":[]}'\n").arg(calls).toUtf8());
+        engine.close();
+        writeConfig(QStringLiteral("[engine]\ndefault = \"command\"\ncommand = \"sh %1\"\n").arg(engine.fileName()).toUtf8());
+        const auto engineRuns = [&] {
+            QFile f(calls);
+            return f.open(QIODevice::ReadOnly) ? f.readAll().count('\n') : 0;
+        };
+        const auto discard = [&] {
+            key(Qt::Key_Escape);
+            key(Qt::Key_Tab);
+            QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+            key(Qt::Key_Return);
+            QVERIFY(!proposal->isVisible());
+        };
+
+        key(Qt::Key_N);
+        QVERIFY(input->isVisible());
+        type(QStringLiteral("blog post friday, call Client A"));
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(proposal->isVisible(), 5000);
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post")));
+        QCOMPARE(engineRuns(), 1);
+        discard();
+        QVERIFY(hasText(m_window->contentItem(), QStringLiteral("Proposal discarded · n, then Alt+R reopens it")));
+
+        key(Qt::Key_N);
+        QVERIFY(hint->isVisible());
+        QCOMPARE(hint->property("text").toString(),
+                 QStringLiteral("Alt+R reopens the last proposal, “blog post friday, call Client A”"));
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(!input->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post")));
+        QVERIFY(hasText(proposal, QStringLiteral("Call Client A")));
+        QCOMPARE(engineRuns(), 1);
+
+        // An edit made before discarding is there again after reopening.
+        key(Qt::Key_Tab);
+        key(Qt::Key_End);
+        type(QStringLiteral(" today"));
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post today")));
+        discard();
+        key(Qt::Key_N);
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post today")));
+        QCOMPARE(engineRuns(), 1);
+
+        // Approved: nothing to reopen, so Alt+R leaves the input open.
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QCOMPARE(m_actions->reopenableText(), QString());
+        key(Qt::Key_N);
+        QVERIFY(!hint->isVisible());
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(input->isVisible());
+        QVERIFY(!proposal->isVisible());
+        key(Qt::Key_Escape);
+        // Undoing the approval takes the tasks away, so it reopens again.
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(m_actions->reopenableText(), QStringLiteral("blog post friday, call Client A"));
+        QCOMPARE(engineRuns(), 1);
+
+        writeConfig(before.toUtf8());
         QMetaObject::invokeMethod(input, "clearDraft");
         pump();
     }

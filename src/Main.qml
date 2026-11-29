@@ -120,12 +120,14 @@ ApplicationWindow {
             notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(t.title))
     }
     // Shift+arrows: a day left/right, or a quarter hour up/down for a task
-    // with a time. An unscheduled task lands on today.
+    // with a time. An unscheduled task lands on today, or in the calendar on
+    // the first day shown when today is not.
     function nudge(days, minutes) {
         const t = selectedTask()
         if (!t)
             return
-        const base = t.start !== "" ? Fmt.fromIso(t.start) : Fmt.startOfDay(new Date())
+        const landing = currentView === 1 ? calendarView.landingDay() : Fmt.startOfDay(new Date())
+        const base = t.start !== "" ? Fmt.fromIso(t.start) : landing
         let hasTime = t.start_has_time
         if (minutes !== 0 && !hasTime) {
             base.setHours(9, 0)
@@ -180,6 +182,8 @@ ApplicationWindow {
     Shortcut { sequence: "t"; enabled: !win.modal && win.currentViewItem.canPage; onActivated: win.currentViewItem.goToday() }
     Shortcut { sequence: "w"; enabled: !win.modal && win.currentView === 1; onActivated: win.calendarMode = "week" }
     Shortcut { sequence: "m"; enabled: !win.modal && win.currentView === 1; onActivated: win.calendarMode = "month" }
+    Shortcut { sequence: "u"; enabled: !win.modal && win.currentView === 1 && win.calendarMode === "week"
+        onActivated: calendarView.toggleUndated() }
     Shortcut { sequence: "g"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleGrouping() }
     Shortcut { sequence: "f"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleProjectFilter() }
     Shortcut { sequence: "s"; enabled: !win.modal && win.currentView === 2; onActivated: listView.cycleStatusFilter() }
@@ -398,16 +402,21 @@ ApplicationWindow {
             onCompareRequested: text => proposalView.startCompare(text)
             onProposalReady: (text, proposal, captureId) => proposalView.openSingle(text, proposal, captureId)
             onProposalFailed: (text, message) => proposalView.showSingleError(text, message)
+            onReopenRequested: (text, proposal, captureId, engine) => proposalView.openReopened(text, proposal, captureId, engine)
         }
 
         ProposalView {
             id: proposalView
             anchors.fill: parent
             onApproved: count => {
-                inputOverlay.clearDraft()
+                // A reopened proposal has its own text; a different draft
+                // in the input stays.
+                if (inputOverlay.draft.trim() === proposalView.text.trim())
+                    inputOverlay.clearDraft()
                 win.notify(count === 1 ? qsTr("1 task added · Ctrl+Z takes it back")
                                        : qsTr("%1 tasks added · Ctrl+Z takes them back").arg(count))
             }
+            onDiscarded: win.notify(qsTr("Proposal discarded · n, then Alt+R reopens it"))
             onRetryRequested: text => inputOverlay.open(text)
             onCreateYourselfRequested: text => win.newTask({ "title": text })
         }
@@ -432,6 +441,8 @@ ApplicationWindow {
             function onExternalChange(source) {
                 const names = { "cli": qsTr("the command line"), "mcp": qsTr("an agent (MCP)"), "gui": qsTr("another window") }
                 win.notify(qsTr("Changed from %1").arg(names[source] || source))
+                // `omaplan add` stores a proposal that the input can reopen.
+                actions.refreshReopenable()
             }
         }
 

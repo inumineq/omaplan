@@ -39,14 +39,17 @@ hovering a button shows its key. `,` (or the gear beside it) opens the settings.
 | `e` or Enter | Edit the selected task |
 | `Shift+←` / `Shift+→` | Move a day |
 | `Shift+↑` / `Shift+↓` | Move a quarter hour |
+| `Shift+` arrows on a task without a date | Put it on today, or in the calendar on the first day shown (`↑` / `↓`: at 09:00) |
 | `Delete` or `d` | Delete |
 | `h` / `l` or ← / → | Previous / next week or month |
 | `t` | Go to today |
 | `w` / `m` | Calendar: week / month |
+| `u` | Calendar (week): show / hide the tasks without a date |
 | `g` / `s` / `f` | List: grouping / open-done-all / project filter |
 | `+` / `-` | Timeline: zoom |
 | `Ctrl+Enter` | Send input / approve proposal / save |
 | `Alt+S` | Compare two engines (in the input) |
+| `Alt+R` | Reopen the last proposal that was not approved, without a new AI call (in the input) |
 | `Ctrl+1` / `Ctrl+2` | Approve the left / right proposal when comparing |
 | `Ctrl+N` / `Ctrl+Delete` | Add / remove a task in the proposal |
 | `Tab` | Next field in the proposal |
@@ -60,7 +63,12 @@ hovering a button shows its key. `,` (or the gear beside it) opens the settings.
 | `,` or `Ctrl+,` | Settings; there `Alt+1`/`2`/`3` picks the section, Tab and ← / → change a value, `Ctrl+E` opens `config.toml` |
 | `q` | Quit |
 
+The day headers of the week calendar and the timeline show the hours planned that day (the durations of its open
+tasks), and how many of its open tasks have no duration yet.
+
 With the mouse, tasks can be dragged to another day in the calendar, in the week view also to another time. The
+week view lists the open tasks without a date above the days; drag one onto a day, or onto a time in the grid, to
+schedule it (`j` / `k` reach them too, and `Ctrl+Z` makes one undated again). The
 timeline is a Gantt chart: a task with a duration over several days, or with a start and a later deadline, spans
 those days, and its title sits inside the bar when it fits and beside it otherwise. Dragging a bar there moves the
 task, and dragging its right edge changes the duration (or the deadline it runs to).

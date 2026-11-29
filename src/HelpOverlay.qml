@@ -32,11 +32,13 @@ Rectangle {
             ["e / Enter", qsTr("Edit (or double-click)")],
             ["Shift+← / →", qsTr("Move a day earlier / later")],
             ["Shift+↑ / ↓", qsTr("Move a quarter hour earlier / later")],
+            ["Shift+← → ↑ ↓", qsTr("A task without a date: put it on today, or the first day shown (↑ / ↓: at 09:00)")],
             ["Delete / d", qsTr("Delete")]]],
         [qsTr("Calendar and timeline"), [
             ["h / l  ← / →", qsTr("Previous / next week or month")],
             ["t", qsTr("Go to today")],
             ["w / m", qsTr("Calendar: week / month")],
+            ["u", qsTr("Week: show / hide the tasks without a date, to drag onto a day or time")],
             ["+ / -", qsTr("Timeline: zoom in / out")],
             [qsTr("drag"), qsTr("Move to another day or time; drag the right edge of a bar for its length")]]],
         [qsTr("List"), [
@@ -46,6 +48,7 @@ Rectangle {
         [qsTr("Writing and proposals"), [
             ["Ctrl+Enter", qsTr("Send / approve / save")],
             ["Alt+S", qsTr("Compare two engines")],
+            ["Alt+R", qsTr("Reopen the last proposal that was not approved, without asking the engine again")],
             ["Ctrl+1 / Ctrl+2", qsTr("Approve the left / right proposal")],
             ["Alt+← / →", qsTr("Choose the left / right proposal")],
             ["Ctrl+N / Ctrl+Delete", qsTr("Add / remove a task in the proposal")],

@@ -13,6 +13,7 @@
         <file alias="CheckMark.qml">CheckMark.qml</file>
         <file alias="Tag.qml">Tag.qml</file>
         <file alias="EmptyState.qml">EmptyState.qml</file>
+        <file alias="DayLoad.qml">DayLoad.qml</file>
         <file alias="TaskRow.qml">TaskRow.qml</file>
         <file alias="Segmented.qml">Segmented.qml</file>
         <file alias="ProposalColumn.qml">ProposalColumn.qml</file>

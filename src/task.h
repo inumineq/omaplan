@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
@@ -99,6 +100,30 @@ inline TaskSpan taskSpan(const Task &task) {
         span.markAllDay = !task.deadlineHasTime;
     }
     return span;
+}
+
+// The work planned for a day: the durations of the open tasks that start on
+// it, and how many open tasks start on it without a duration (their work is
+// unknown, so they are counted rather than given a made-up length). A
+// duration of a day or more is a stretch of whole days, not hours of work,
+// and a deadline is when work is due, not when it is done: neither counts.
+// The week calendar and the timeline both show it (PlanModel::dayLoads).
+struct DayLoad {
+    int minutes = 0;
+    int unsized = 0;
+};
+
+inline DayLoad dayLoad(const QList<Task> &tasks, const QDate &day) {
+    DayLoad load;
+    for (const Task &task : tasks) {
+        if (task.status != Task::Status::Todo || !task.start.isValid() || task.start.date() != day)
+            continue;
+        if (task.durationMinutes <= 0)
+            ++load.unsized;
+        else if (task.durationMinutes < 24 * 60)
+            load.minutes += task.durationMinutes;
+    }
+    return load;
 }
 
 // Overdue = still open and past its deadline, or (with no deadline) past its
