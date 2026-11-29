@@ -52,8 +52,8 @@ are required. A missing tool (e.g. `vibe` not installed) is shown in the window 
 - Raw inputs are stored (the table `captures`) with engine and model, so a proposal can be traced.
 - Undo through a change log in the database (the table `changes` with before/after and source gui/cli/mcp), so `undo`
   works across processes.
-- The GUI notices changes from other processes through `PRAGMA data_version` (polled every 500 ms) and reloads the
-  model.
+- The GUI notices changes from other processes by watching the database, its `-wal` file and their folder, and once
+  more when the window becomes active; it then compares `PRAGMA data_version` and reloads the model. Nothing polls.
 
 ## Time
 

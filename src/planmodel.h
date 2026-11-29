@@ -2,16 +2,20 @@
 
 #include <QAbstractListModel>
 #include <QDate>
+#include <QFileSystemWatcher>
+#include <QTimer>
 #include <QSortFilterProxyModel>
 
 #include "store.h"
 #include "task.h"
 
 // The task list as a QAbstractListModel over the store; QML never touches the
-// database directly. reload() re-reads everything. startLivePolling() polls
-// PRAGMA data_version (default every 500 ms), so changes committed by other
-// processes (CLI, agents) reload the model and emit externalChange() with the
-// source from the newest `changes` entry ("cli", "mcp", ...).
+// database directly. reload() re-reads everything. followExternalChanges()
+// watches the database file, its -wal and its folder, and on a change (or
+// checkExternalChanges(), when the window becomes active) compares PRAGMA
+// data_version, so changes committed by other processes (CLI, agents) reload
+// the model and emit externalChange() with the source from the newest
+// `changes` entry ("cli", "mcp", ...). Nothing polls.
 class PlanModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
@@ -48,8 +52,10 @@ public:
     explicit PlanModel(Store *store, QObject *parent = nullptr);
 
     Q_INVOKABLE void reload();
-    // Starts polling the database for changes from other processes.
-    Q_INVOKABLE void startLivePolling(int intervalMs = 500);
+    // Follows commits from other processes from now on.
+    void followExternalChanges();
+    // Reloads when another process committed since the last look.
+    Q_INVOKABLE void checkExternalChanges();
     QDate today() const { return m_today; }
     int revision() const { return m_revision; }
     QString error() const { return m_error; }
@@ -70,13 +76,14 @@ signals:
     void externalChange(const QString &source);
 
 private slots:
-    void pollExternalChanges();
     void checkDay();
 
 private:
     Store *m_store;
     QList<Task> m_tasks;
-    class QTimer *m_liveTimer = nullptr;
+    void watchDatabase();
+    QFileSystemWatcher m_databaseWatcher;
+    QTimer m_settle; // a commit is several writes; look once they stop
     int m_lastDataVersion = -1;
     class QTimer *m_dayTimer = nullptr;
     QDate m_today;

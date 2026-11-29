@@ -4217,7 +4217,7 @@ private slots:
     void dataVersionDetectsOtherConnections()
     {
         // PRAGMA data_version changes only when ANOTHER connection commits,
-        // which is what the GUI's live polling relies on.
+        // which is what the window's live view relies on.
         QTemporaryDir dir;
         Store a(dir.filePath("test.db"));
         Store b(dir.filePath("test.db"));
@@ -4245,10 +4245,11 @@ private slots:
         QCOMPARE(vb3, vb2);
     }
 
-    void planModelLivePolling()
+    void planModelFollowsOtherProcesses()
     {
-        // The GUI polls data_version: a commit from another process reloads
-        // the model and emits externalChange with the source from `changes`.
+        // A commit from another process reloads the model and emits
+        // externalChange with the source from `changes`. The database's
+        // files are watched; nothing polls.
         QTemporaryDir dir;
         Store guiStore(dir.filePath("test.db"));
         QString error;
@@ -4257,7 +4258,7 @@ private slots:
         model.reload();
         QCOMPARE(model.rowCount(), 0);
         QSignalSpy spy(&model, &PlanModel::externalChange);
-        model.startLivePolling(20);
+        model.followExternalChanges();
 
         Store cliStore(dir.filePath("test.db")); // a second process, same file
         QVERIFY(cliStore.open(&error));
@@ -4269,6 +4270,17 @@ private slots:
         QCOMPARE(model.rowCount(), 1);
         QCOMPARE(spy.first().first().toString(), QStringLiteral("cli"));
         QCOMPARE(model.data(model.index(0, 0), PlanModel::TitleRole).toString(), QStringLiteral("Fra CLI"));
+        // Settled: no timer runs more often than the day check, once a minute.
+        QTest::qWait(200);
+        for (const QTimer *timer : model.findChildren<QTimer *>())
+            QVERIFY2(!timer->isActive() || timer->interval() >= 60 * 1000, qPrintable(QString::number(timer->interval())));
+
+        // A second commit is seen the same way.
+        t.title = QStringLiteral("Fra agent");
+        QVERIFY(!cliStore.createTask(t, QStringLiteral("mcp"), &error).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 3000);
+        QCOMPARE(spy.last().first().toString(), QStringLiteral("mcp"));
+        QCOMPARE(model.rowCount(), 2);
     }
 
     void cliCommandsRunHeadlessWithGtkPlatformTheme()

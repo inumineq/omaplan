@@ -22,6 +22,9 @@ ApplicationWindow {
     Material.foreground: theme.foreground
     Material.background: theme.surface
     Material.roundedScale: theme.radius
+    // A change from another process shows as it happens; coming back to the
+    // window looks once more, whatever the file system said meanwhile.
+    onActiveChanged: if (active) planModel.checkExternalChanges()
 
     // 0 = Overblik, 1 = Kalender, 2 = Liste, 3 = Tidslinje
     property int currentView: 0
