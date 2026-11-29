@@ -311,6 +311,25 @@ private slots:
         QVERIFY(r.error.contains(raw));
     }
 
+    // A time in the spring daylight saving gap does not exist; it is
+    // refused, not quietly moved an hour on.
+    void aTimeInTheDaylightSavingGapIsRejected()
+    {
+        QDate gapDay;
+        for (QDate d(2027, 1, 1); d < QDate(2028, 1, 1) && !gapDay.isValid(); d = d.addDays(1))
+            if (QDateTime(d, QTime(2, 30)).time() != QTime(2, 30))
+                gapDay = d;
+        if (!gapDay.isValid())
+            QSKIP("no daylight saving gap at 02:30 in the system time zone");
+        const QString when = gapDay.toString(Qt::ISODate) + QStringLiteral("T02:30");
+        for (const char *field : {"start", "deadline"}) {
+            const QString raw = QStringLiteral(R"({"tasks": [{"title": "X", "%1": "%2"}]})").arg(QLatin1String(field), when);
+            const ParseResult r = parseProposal(raw);
+            QVERIFY2(!r.ok, qPrintable(field));
+            QVERIFY2(r.error.contains(QStringLiteral("daylight saving")), qPrintable(r.error));
+        }
+    }
+
     void emptyResponseIsRejected()
     {
         QVERIFY(!parseProposal(QString()).ok);

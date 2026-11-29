@@ -2057,6 +2057,35 @@ private slots:
         }
     }
 
+    // Moving a timed task to a day keeps its clock time; when that time does
+    // not exist on the new day (the spring gap), the move is refused.
+    void moveRefusesATimeInTheDaylightSavingGap()
+    {
+        QDate gapDay;
+        for (QDate d(2027, 1, 1); d < QDate(2028, 1, 1) && !gapDay.isValid(); d = d.addDays(1))
+            if (QDateTime(d, QTime(2, 30)).time() != QTime(2, 30))
+                gapDay = d;
+        if (!gapDay.isValid())
+            QSKIP("no daylight saving gap at 02:30 in the system time zone");
+        QTemporaryDir dir;
+        Store store(dir.filePath("t.db"));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        Task task;
+        task.title = QStringLiteral("Blog");
+        task.start = QDateTime(gapDay.addDays(-7), QTime(2, 30));
+        task.startHasTime = true;
+        const QString id = actions.create(task, "cli").payload["task"].toObject()["id"].toString();
+        for (const QString &when : {gapDay.toString(Qt::ISODate), gapDay.toString(Qt::ISODate) + QStringLiteral(" 02:30")}) {
+            const ActionResult r = actions.moveTo(id, when, "cli");
+            QVERIFY2(!r.ok, qPrintable(when));
+            QVERIFY2(r.error.contains(QStringLiteral("02:30")), qPrintable(r.error));
+        }
+        Task stored;
+        QVERIFY(store.task(id, &stored));
+        QCOMPARE(stored.start, task.start);
+    }
+
     void dateAnnotationInEnglish()
     {
         const QDate today(2026, 11, 23); // Monday

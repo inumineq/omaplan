@@ -325,14 +325,21 @@ static QJsonObject unwrapEnvelopes(const QJsonObject &obj, bool *ok, int depth =
 // 8601 local date or date+time, otherwise the response is rejected.
 // ---------------------------------------------------------------------------
 
-static bool parseIsoDateTime(const QString &text, QDateTime *out, bool *hasTime)
+static bool parseIsoDateTime(const QString &text, QDateTime *out, bool *hasTime, QString *why)
 {
     const QString trimmed = text.trimmed();
     if (QDateTime dt = QDateTime::fromString(trimmed, Qt::ISODate); dt.isValid()) {
-        *out = dt;
         *hasTime = trimmed.contains(QLatin1Char('T'));
+        // QDateTime moves a time in the spring daylight saving gap an hour
+        // on; such a time does not exist, as in Actions::parseDateTime.
+        if (*hasTime && dt.time() != QTime::fromString(trimmed.mid(11), Qt::ISODate)) {
+            *why = QStringLiteral("does not exist (daylight saving time)");
+            return false;
+        }
+        *out = dt;
         return true;
     }
+    *why = QStringLiteral("Invalid ISO date/datetime");
     return false;
 }
 
@@ -483,16 +490,18 @@ ParseResult parseProposal(const QString &rawResponse)
         if (o.contains(QStringLiteral("duration_min")))
             task.durationMin = o.value(QStringLiteral("duration_min")).toInt();
         if (o.contains(QStringLiteral("start"))) {
-            if (!parseIsoDateTime(o.value(QStringLiteral("start")).toString(), &task.start, &task.startHasTime)) {
-                result.error = QStringLiteral("Invalid ISO date/datetime in 'start': '%1'\n\nRaw response:\n%2")
-                                   .arg(o.value(QStringLiteral("start")).toString(), rawResponse);
+            QString why;
+            if (!parseIsoDateTime(o.value(QStringLiteral("start")).toString(), &task.start, &task.startHasTime, &why)) {
+                result.error = QStringLiteral("%1 in 'start': '%2'\n\nRaw response:\n%3")
+                                   .arg(why, o.value(QStringLiteral("start")).toString(), rawResponse);
                 return result;
             }
         }
         if (o.contains(QStringLiteral("deadline"))) {
-            if (!parseIsoDateTime(o.value(QStringLiteral("deadline")).toString(), &task.deadline, &task.deadlineHasTime)) {
-                result.error = QStringLiteral("Invalid ISO date/datetime in 'deadline': '%1'\n\nRaw response:\n%2")
-                                   .arg(o.value(QStringLiteral("deadline")).toString(), rawResponse);
+            QString why;
+            if (!parseIsoDateTime(o.value(QStringLiteral("deadline")).toString(), &task.deadline, &task.deadlineHasTime, &why)) {
+                result.error = QStringLiteral("%1 in 'deadline': '%2'\n\nRaw response:\n%3")
+                                   .arg(why, o.value(QStringLiteral("deadline")).toString(), rawResponse);
                 return result;
             }
         }

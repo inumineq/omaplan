@@ -138,6 +138,17 @@ ActionResult Actions::moveLocked(const QString &id, const QDateTime &when, bool 
     return {true, {}, tr("Moved %1 to %2").arg(id, whenText), payload};
 }
 
+// A local time in the spring daylight saving gap (02:30 on the last Sunday
+// of March in Europe) does not exist; QDateTime would quietly move it.
+static bool existsLocally(const QDate &date, const QTime &time, const QString &text, QString *error) {
+    if (QDateTime(date, time).time() == time)
+        return true;
+    if (error)
+        *error = QCoreApplication::translate("Actions", "%1 does not exist on %2 (daylight saving time): %3")
+                     .arg(time.toString(QStringLiteral("HH:mm")), date.toString(Qt::ISODate), text);
+    return false;
+}
+
 ActionResult Actions::moveTo(const QString &id, const QString &whenText, const QString &source) {
     QDateTime when;
     bool hasTime = false;
@@ -148,8 +159,13 @@ ActionResult Actions::moveTo(const QString &id, const QString &whenText, const Q
         Task task;
         if (!m_store->task(id, &task, &error))
             return {false, error, {}, {}};
-        if (!hasTime && task.startHasTime && task.start.isValid())
+        if (!hasTime && task.startHasTime && task.start.isValid()) {
+            // The task keeps its clock time, which may not exist on the new
+            // day (the spring daylight saving gap).
+            if (!existsLocally(when.date(), task.start.time(), whenText, &error))
+                return {false, error, {}, {}};
             return moveLocked(id, QDateTime(when.date(), task.start.time()), true, source);
+        }
         return moveLocked(id, when, hasTime, source);
     });
 }
@@ -937,17 +953,6 @@ static bool dayOfMonthDate(const QDate &base, int day, QDate *out) {
             }
         }
     }
-    return false;
-}
-
-// A local time in the spring daylight saving gap (02:30 on the last Sunday
-// of March in Europe) does not exist; QDateTime would quietly move it.
-static bool existsLocally(const QDate &date, const QTime &time, const QString &text, QString *error) {
-    if (QDateTime(date, time).time() == time)
-        return true;
-    if (error)
-        *error = QCoreApplication::translate("Actions", "%1 does not exist on %2 (daylight saving time): %3")
-                     .arg(time.toString(QStringLiteral("HH:mm")), date.toString(Qt::ISODate), text);
     return false;
 }
 
