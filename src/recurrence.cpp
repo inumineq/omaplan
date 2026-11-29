@@ -295,6 +295,12 @@ QString repeatText(const Repeat &repeat) {
     return {};
 }
 
+QString describeRepeat(const Repeat &repeat, const QDate &today) {
+    if (const auto *rule = std::get_if<Recurrence>(&repeat))
+        return rule->describe(today);
+    return hasRepeat(repeat) ? QCoreApplication::translate("Recurrence", "repeats (unsupported rule)") : QString();
+}
+
 // ---------------------------------------------------------------------------
 // Occurrences
 

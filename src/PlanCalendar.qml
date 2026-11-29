@@ -10,6 +10,8 @@ import Omaplan as Plan // qmllint disable import
 // into the all-day row. h/l or the arrows page, t goes to today. Double-click
 // on an empty spot creates a task there. Above the week, the open tasks with
 // no date at all (u shows or hides them) can be dragged onto a day or a time.
+// A repeating task's later occurrences in the range show as ghosts: muted,
+// not draggable; Enter or a double-click opens the task they repeat.
 Item {
     id: cal
     property string mode: "week"
@@ -29,7 +31,25 @@ Item {
     function goToday() { anchorDate = Fmt.startOfDay(new Date()) }
     // The undated tasks come first: the strip is above the week.
     function taskIds() {
-        return (undatedListed ? undated.map(t => t.taskId) : []).concat(rangeModel.ids())
+        return (undatedListed ? undated.map(t => t.taskId) : []).concat(datedIds())
+    }
+    // The tasks in the range in the model's order, each ghost after the
+    // tasks that come no later than it.
+    function datedIds() {
+        const ids = rangeModel.ids()
+        if (ghostRows.length === 0)
+            return ids
+        const when = t => (Fmt.valid(t.start) ? t.start : t.deadline).getTime()
+        const rows = rangeModel.rows()
+        const out = []
+        let g = 0
+        const ghosts = ghostRows.slice().sort((a, b) => when(a) - when(b))
+        for (let i = 0; i < rows.length; ++i) {
+            while (g < ghosts.length && when(ghosts[g]) < when(rows[i]))
+                out.push(ghosts[g++].taskId)
+            out.push(ids[i])
+        }
+        return out.concat(ghosts.slice(g).map(t => t.taskId))
     }
     // Where an undated task lands when moved from the keyboard: today, or
     // the first day of the week or month shown when today is not in it.
@@ -62,13 +82,18 @@ Item {
         to: Fmt.addDays(cal.rangeStart, cal.rangeDays - 1)
     }
 
-    // The tasks of the visible range, grouped by day index (0 = rangeStart).
+    // The later occurrences of the repeating tasks in the range
+    // (PlanModel::ghosts, at most a few per task).
+    readonly property var ghostRows: { void planModel.revision; return planModel.ghosts(rangeStart, Fmt.addDays(rangeStart, rangeDays - 1)) }
+
+    // The tasks of the visible range, grouped by day index (0 = rangeStart),
+    // ghosts after the tasks of their day.
     readonly property var days: {
         void rangeModel.revision
         const out = []
         for (let i = 0; i < rangeDays; ++i)
             out.push({ allDay: [], timed: [] })
-        for (const t of rangeModel.rows()) {
+        for (const t of rangeModel.rows().concat(ghostRows)) {
             const day = Fmt.valid(t.start) ? t.start : t.deadline
             const i = Fmt.daysBetween(rangeStart, day)
             if (i < 0 || i >= rangeDays)
@@ -82,14 +107,15 @@ Item {
         return out
     }
 
-    // The work planned for each day of the week (dayLoad in task.h).
+    // The work planned for each day of the week (dayLoad in task.h): tasks
+    // only, so a ghost's hours count once its occurrence is a task.
     readonly property var weekLoads: { void planModel.revision; return planModel.dayLoads(weekStart, 7) }
 
     // A task's colour: its project's (a palette slot from the settings), else the accent.
     function tintOf(t) { void settings.projectColors; return theme.palette[settings.projectColor(t.project)] || theme.accent }
 
     function chipText(t) {
-        return (t.startHasTime ? Fmt.time(t.start) + "  " : "") + (t.deadlineOnly ? "⚑ " : "") + t.title
+        return (t.startHasTime ? Fmt.time(t.start) + "  " : "") + (t.deadlineOnly ? "⚑ " : "") + (t.repeat !== "" ? "↻ " : "") + t.title
     }
 
     // --- Drag and drop ------------------------------------------------------
@@ -189,17 +215,28 @@ Item {
         onDoubleClicked: win.editTask(task.taskId)
     }
 
+    // A later occurrence: picked and opened, never dragged.
+    component GhostArea: MouseArea {
+        property var task
+        cursorShape: Qt.PointingHandCursor
+        onPressed: win.selectedId = task.taskId
+        onDoubleClicked: win.editTask(task.taskId)
+    }
+
     component Chip: Rectangle {
         id: chip
+        objectName: ghost ? "ghostChip" : "chip"
         property var task
         readonly property bool done: task.status === "done"
+        readonly property bool ghost: !!task.ghost
         readonly property bool selected: win.selectedId === task.taskId
         // The project's colour (settings), else the accent.
         readonly property color tint: cal.tintOf(task)
         height: 20
         radius: Math.min(3, theme.radius)
-        color: done ? theme.surface : task.deadlineOnly ? Qt.alpha(theme.danger, 0.16) : Qt.alpha(chip.tint, 0.22)
-        border.color: selected ? theme.accent : done ? theme.border : "transparent"
+        color: done ? theme.surface : ghost ? Qt.alpha(chip.tint, 0.07)
+             : task.deadlineOnly ? Qt.alpha(theme.danger, 0.16) : Qt.alpha(chip.tint, 0.22)
+        border.color: selected ? theme.accent : done ? theme.border : ghost ? Qt.alpha(chip.tint, 0.4) : "transparent"
         opacity: drag.dragging ? 0.35 : 1
         Rectangle {
             // On the side the title starts from, also right to left.
@@ -208,7 +245,7 @@ Item {
             height: parent.height
             radius: 1
             color: chip.task.priority === 1 ? theme.danger : chip.tint
-            visible: !chip.done
+            visible: !chip.done && !chip.ghost
         }
         Text {
             font.family: theme.fontFamily
@@ -223,9 +260,10 @@ Item {
             elide: Text.ElideRight
             font.pixelSize: Math.round(11 * theme.textScale)
             font.strikeout: chip.done
-            color: chip.done ? theme.muted : theme.foreground
+            color: chip.done || chip.ghost ? theme.muted : theme.foreground
         }
-        Draggable { id: drag; anchors.fill: parent; task: chip.task }
+        Draggable { id: drag; anchors.fill: parent; task: chip.task; enabled: !chip.ghost }
+        GhostArea { anchors.fill: parent; task: chip.task; enabled: chip.ghost }
     }
 
     ColumnLayout {
@@ -530,9 +568,11 @@ Item {
                         model: cal.mode === "week" ? cal.weekBlocks : []
                         delegate: Rectangle {
                             id: block
+                            objectName: ghost ? "ghostBlock" : "block"
                             required property var modelData
                             readonly property var task: modelData.task
                             readonly property bool done: task.status === "done"
+                            readonly property bool ghost: !!task.ghost
                             readonly property bool selected: win.selectedId === task.taskId
                             x: cal.gutter + modelData.day * cal.weekCol + 2 + modelData.lane * (cal.weekCol - 4) / modelData.lanes
                             y: modelData.top / 60 * cal.hourHeight + 1
@@ -540,8 +580,8 @@ Item {
                             height: Math.max(20, modelData.minutes / 60 * cal.hourHeight - 2)
                             radius: Math.min(4, theme.radius)
                             readonly property color tint: cal.tintOf(task)
-                            color: done ? theme.surface : Qt.alpha(block.tint, 0.24)
-                            border.color: selected ? theme.accent : done ? theme.border : Qt.alpha(block.tint, 0.5)
+                            color: done ? theme.surface : ghost ? Qt.alpha(block.tint, 0.07) : Qt.alpha(block.tint, 0.24)
+                            border.color: selected ? theme.accent : done ? theme.border : Qt.alpha(block.tint, ghost ? 0.35 : 0.5)
                             border.width: selected ? 2 : 1
                             opacity: blockDrag.dragging ? 0.35 : 1
                             clip: true
@@ -549,7 +589,7 @@ Item {
                                 width: 3
                                 height: parent.height
                                 color: block.task.priority === 1 ? theme.danger : block.tint
-                                visible: !block.done
+                                visible: !block.done && !block.ghost
                             }
                             Column {
                                 x: 7
@@ -559,8 +599,8 @@ Item {
                                     font.family: theme.fontFamily
                                     width: parent.width
                                     textFormat: Text.PlainText
-                                    text: block.task.title
-                                    color: block.done ? theme.muted : theme.foreground
+                                    text: (block.task.repeat !== "" ? "↻ " : "") + block.task.title
+                                    color: block.done || block.ghost ? theme.muted : theme.foreground
                                     font.strikeout: block.done
                                     font.pixelSize: Math.round(12 * theme.textScale)
                                     font.bold: true
@@ -578,7 +618,8 @@ Item {
                                     elide: Text.ElideRight
                                 }
                             }
-                            Draggable { id: blockDrag; anchors.fill: parent; task: block.task }
+                            Draggable { id: blockDrag; anchors.fill: parent; task: block.task; enabled: !block.ghost }
+                            GhostArea { anchors.fill: parent; task: block.task; enabled: block.ghost }
                         }
                     }
 
@@ -696,7 +737,7 @@ Item {
     EmptyState {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 40
-        visible: rangeModel.count === 0 && cal.mode === "week"
+        visible: rangeModel.count === 0 && cal.ghostRows.length === 0 && cal.mode === "week"
         title: qsTr("Nothing planned this week")
         hint: qsTr("Press n to write tasks, or double-click a free spot. h / l pages between weeks.")
     }
@@ -705,7 +746,7 @@ Item {
     // double-clicking a cell to create a task still works.
     EmptyState {
         anchors.centerIn: parent
-        visible: rangeModel.count === 0 && cal.mode === "month"
+        visible: rangeModel.count === 0 && cal.ghostRows.length === 0 && cal.mode === "month"
         title: qsTr("Nothing planned this month")
         hint: qsTr("Press n to write tasks, or double-click a free spot. h / l pages between months.")
     }

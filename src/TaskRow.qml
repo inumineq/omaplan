@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 
 // One task as a row in Overblik and Liste: done box, title, and a quiet meta
-// line with time, duration, deadline, project and priority. Click selects,
+// line with time, duration, repeat rule, deadline, project and priority. Click selects,
 // double-click opens the editor.
 Rectangle {
     id: row
@@ -17,6 +17,7 @@ Rectangle {
     property int durationMinutes
     property var deadline
     property bool deadlineHasTime
+    property string repeatText: ""    // "Every Thursday", "" when it does not repeat
     property bool showDate: false     // show the start day in the meta line
     property bool showProject: true
     readonly property bool done: status === "done"
@@ -98,6 +99,8 @@ Rectangle {
                             parts.push(Fmt.timeRange(row.start, row.durationMinutes))
                         else if (row.durationMinutes > 0)
                             parts.push(Fmt.duration(row.durationMinutes))
+                        if (row.repeatText !== "")
+                            parts.push("↻ " + row.repeatText)
                         return parts.join("  ·  ")
                     }
                 }

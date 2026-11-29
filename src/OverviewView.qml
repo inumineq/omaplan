@@ -127,6 +127,7 @@ Item {
                 durationMinutes: model.durationMinutes
                 deadline: model.deadline
                 deadlineHasTime: model.deadlineHasTime
+                repeatText: model.repeatText
                 // Overdue rows say which day they belonged to.
                 showDate: model.agendaSection === "overdue"
             }

@@ -86,9 +86,15 @@ ApplicationWindow {
         if (!modal)
             inputOverlay.open()
     }
+    // A ghost, a future occurrence of a repeating task (PlanModel::ghosts),
+    // has an id "<task id>#<n>"; it opens the task it repeats.
+    function taskOfId(id) {
+        const hash = id.indexOf("#")
+        return hash < 0 ? id : id.slice(0, hash)
+    }
     function editTask(id) {
         if (id !== "")
-            editor.openTask(id)
+            editor.openTask(taskOfId(id))
     }
     function newTask(fields) {
         editor.openNew(fields || {})
@@ -103,9 +109,15 @@ ApplicationWindow {
         i = i < 0 ? (step > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + step))
         selectedId = ids[i]
     }
+    // The selected task for x, d and Shift+arrows; a ghost is read-only and
+    // says so.
     function selectedTask() {
         if (selectedId === "")
             return null
+        if (taskOfId(selectedId) !== selectedId) {
+            notify(qsTr("A future occurrence: Enter opens the task it repeats"))
+            return null
+        }
         const r = actions.guiTask(selectedId)
         return r.ok ? r.payload.task : null
     }
@@ -114,10 +126,15 @@ ApplicationWindow {
         if (t)
             check(actions.guiSetDone(t.id, t.status !== "done"))
     }
+    // Deleting a repeating task ends its series: the rule lives on the task.
+    function notifyDeleted(title, repeated) {
+        notify(repeated ? qsTr("Deleted “%1” and its repeat rule · Ctrl+Z brings it back").arg(title)
+                        : qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(title))
+    }
     function deleteSelected() {
         const t = selectedTask()
         if (t && check(actions.guiRemove(t.id)))
-            notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(t.title))
+            notifyDeleted(t.title, !!t.repeat)
     }
     // Shift+arrows: a day left/right, or a quarter hour up/down for a task
     // with a time. An unscheduled task lands on today, or in the calendar on
@@ -425,7 +442,7 @@ ApplicationWindow {
             id: editor
             anchors.fill: parent
             onSaved: message => win.notify(message)
-            onDeleted: title => win.notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(title))
+            onDeleted: (title, repeated) => win.notifyDeleted(title, repeated)
         }
 
         // Asks before a proposal, an edited task or a draft is lost; above

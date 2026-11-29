@@ -45,14 +45,6 @@ static QString startText(const Task &task) {
     return dateTimeText(task.start, task.startHasTime);
 }
 
-// "Every Thursday until 30 November", or that the rule is one this build
-// cannot read.
-static QString repeatSentence(const Repeat &repeat) {
-    if (const auto *rule = std::get_if<Recurrence>(&repeat))
-        return rule->describe(QDate::currentDate());
-    return QCoreApplication::translate("Actions", "repeats (unsupported rule)");
-}
-
 // effectiveDate() lives in task.h so models and actions share it.
 
 ActionResult Actions::create(const Task &task, const QString &source) {
@@ -858,7 +850,7 @@ ActionResult Actions::show(const QString &id) {
     if (task.deadline.isValid())
         lines << tr("deadline: %1").arg(dateTimeText(task.deadline, task.deadlineHasTime));
     if (hasRepeat(task.repeat))
-        lines << tr("repeat: %1").arg(repeatSentence(task.repeat));
+        lines << tr("repeat: %1").arg(describeRepeat(task.repeat, QDate::currentDate()));
     if (!task.guesses.isEmpty())
         lines << tr("guessed fields: %1").arg(task.guesses.join(QLatin1String(", ")));
     return {true, {}, lines.join(QLatin1Char('\n')), payload};

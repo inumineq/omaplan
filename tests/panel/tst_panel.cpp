@@ -1380,6 +1380,228 @@ private slots:
         QVERIFY(!view->property("visible").toBool());
     }
 
+    // A repeating task (created the way the CLI does) with `rule` as text.
+    QString createRepeating(const QString &title, const QDateTime &start, bool hasTime, int minutes, const QString &rule) {
+        Task t;
+        t.title = title;
+        t.start = start;
+        t.startHasTime = hasTime;
+        t.durationMinutes = minutes;
+        Recurrence recurrence;
+        QString error;
+        if (!Recurrence::fromRule(rule, &recurrence, &error))
+            return QString();
+        t.repeat = recurrence;
+        return m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+    }
+    QList<QQuickItem *> visibleItems(const QString &name) const {
+        QList<QQuickItem *> all, shown;
+        findAll(m_window->contentItem(), name, &all);
+        for (QQuickItem *i : std::as_const(all))
+            if (i->isVisible())
+                shown << i;
+        return shown;
+    }
+
+    // A repeating task's later occurrences in view are ghosts in the week,
+    // the month and the timeline: computed by occurrences(), capped per task
+    // so "daily" cannot fill a month, not counted in the planned hours, not
+    // draggable, and Enter on one opens the task it repeats while x and d
+    // leave it alone.
+    void repeatingTasksShowGhostOccurrences() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QQuickItem *gantt = findType(m_window->contentItem(), "GanttView");
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QVERIFY(calendar && gantt && editor);
+        // A Monday far enough ahead that no other test has tasks there.
+        const QDate monday = QDate::currentDate().addDays(8 - QDate::currentDate().dayOfWeek()).addDays(7 * 30);
+        const QString id = createRepeating(QStringLiteral("Team sync"), QDateTime(monday, QTime(10, 0)), true, 30,
+                                           QStringLiteral("FREQ=DAILY"));
+        QVERIFY(!id.isEmpty());
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        pump(300);
+        QCOMPARE(visibleItems(QStringLiteral("ghostBlock")).size(), 6); // Tuesday to Sunday
+        QCOMPARE(visibleItems(QStringLiteral("block")).size(), 1);
+        // The planned hours count the task, not its ghosts.
+        QCOMPARE(item(QStringLiteral("weekLoad:") + monday.toString(Qt::ISODate))->property("fullText").toString(),
+                 QStringLiteral("30 min"));
+        QCOMPARE(item(QStringLiteral("weekLoad:") + monday.addDays(1).toString(Qt::ISODate))->property("fullText").toString(),
+                 QString());
+
+        // A ghost stays where it is when dragged.
+        QQuickItem *ghost = visibleItems(QStringLiteral("ghostBlock")).first();
+        const QPoint from = ghost->mapToScene(QPointF(ghost->width() / 2, 6)).toPoint();
+        const QPoint to = from + QPoint(int(calendar->property("weekCol").toReal()), 60);
+        QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+        for (int step = 1; step <= 8; ++step) {
+            QTest::mouseMove(m_window, from + (to - from) * step / 8);
+            pump(20);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, to);
+        pump(200);
+        QCOMPARE(m_actions->show(id).payload.value("task").toObject().value("start").toString(),
+                 monday.toString(Qt::ISODate) + QStringLiteral("T10:00"));
+        QVERIFY(root->property("selectedId").toString().startsWith(id + QLatin1Char('#')));
+
+        // The keyboard reaches the ghosts; x and d leave the task alone and
+        // say why, Enter opens the task they repeat.
+        key(Qt::Key_X);
+        key(Qt::Key_D);
+        QCOMPARE(m_actions->show(id).payload.value("task").toObject().value("status").toString(), QStringLiteral("todo"));
+        QVERIFY(hasText(m_window->contentItem(), QStringLiteral("A future occurrence: Enter opens the task it repeats")));
+        root->setProperty("selectedId", QString());
+        QSet<QString> ghosts;
+        for (int i = 0; i < 12; ++i) {
+            key(Qt::Key_J);
+            if (root->property("selectedId").toString().contains(QLatin1Char('#')))
+                ghosts << root->property("selectedId").toString();
+        }
+        QCOMPARE(ghosts.size(), 6);
+        key(Qt::Key_Return);
+        QVERIFY(editor->isVisible());
+        QCOMPARE(editor->property("taskId").toString(), id);
+        QVERIFY(hasText(editor, QStringLiteral("↻ Every day")));
+        key(Qt::Key_Escape);
+        QVERIFY(!editor->isVisible());
+
+        // The month: capped, so a daily rule shows its next few days only.
+        root->setProperty("calendarMode", "month");
+        pump(300);
+        QCOMPARE(calendar->property("ghostRows").toList().size(), PlanModel::kGhostsPerTask);
+        QVERIFY(!visibleItems(QStringLiteral("ghostChip")).isEmpty());
+        QVERIFY(visibleItems(QStringLiteral("ghostChip")).size() <= PlanModel::kGhostsPerTask);
+
+        // The timeline's week.
+        gantt->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        gantt->setProperty("zoomIndex", 2);
+        root->setProperty("currentView", 3);
+        pump(300);
+        QCOMPARE(visibleItems(QStringLiteral("timelineGhost")).size(), 6);
+
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        pump(200);
+        QCOMPARE(visibleItems(QStringLiteral("timelineGhost")).size(), 0);
+        root->setProperty("calendarMode", "week");
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        gantt->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        root->setProperty("selectedId", QString());
+        pump(100);
+    }
+
+    // Completing a repeating task in the window shows its next occurrence;
+    // one Ctrl+Z removes it and reopens the task, one redo brings both back.
+    void completingARepeatingTaskShowsTheNextOccurrence() {
+        QObject *root = m_engine->rootObjects().first();
+        const QDate today = QDate::currentDate();
+        const QString id = createRepeating(QStringLiteral("Water the plants"), QDateTime(today, QTime(0, 0)), false, 0,
+                                           QStringLiteral("FREQ=WEEKLY"));
+        QVERIFY(!id.isEmpty());
+        root->setProperty("currentView", 2);
+        pump(300);
+        const auto copies = [&] {
+            QList<Task> out;
+            for (const Task &t : m_store->tasks())
+                if (t.title == QLatin1String("Water the plants"))
+                    out << t;
+            return out;
+        };
+        root->setProperty("selectedId", id);
+        pump();
+        key(Qt::Key_X);
+        QList<Task> after = copies();
+        QCOMPARE(after.size(), 2);
+        const Task next = after.first().id == id ? after.last() : after.first();
+        QCOMPARE(next.start.date(), today.addDays(7));
+        QCOMPARE(next.status, Task::Status::Todo);
+        const QString weekday = QLocale(QLocale::English).dayName(today.dayOfWeek());
+        QVERIFY(hasText(m_window->contentItem(), QRegularExpression(QStringLiteral("↻ Every %1$").arg(weekday))));
+
+        key(Qt::Key_Z, Qt::ControlModifier);
+        after = copies();
+        QCOMPARE(after.size(), 1);
+        QCOMPARE(after.first().id, id);
+        QCOMPARE(after.first().status, Task::Status::Todo);
+        QVERIFY(hasText(m_window->contentItem(), QRegularExpression(QStringLiteral("^Undone"))));
+        key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(copies().size(), 2);
+
+        for (const Task &t : copies())
+            QVERIFY(m_actions->remove(t.id, QStringLiteral("cli")).ok);
+        root->setProperty("currentView", 0);
+        root->setProperty("selectedId", QString());
+        pump(100);
+    }
+
+    // The editor's repeat field takes words or a rule, says it back as a
+    // sentence, refuses what it cannot read, and emptied, ends the repeat.
+    // Deleting a repeating task says the rule goes with it.
+    void editorEditsTheRepeatRule() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QVERIFY(editor);
+        key(Qt::Key_A);
+        QVERIFY(editor->isVisible());
+        type(QStringLiteral("Newsletter"));
+        key(Qt::Key_Tab);
+        type(QStringLiteral("2099-01-01")); // a Thursday
+        // Minutes, deadline, then the repeat field.
+        key(Qt::Key_Tab);
+        key(Qt::Key_Tab);
+        key(Qt::Key_Tab);
+        QVERIFY(hasText(editor, QStringLiteral("Does not repeat")));
+        type(QStringLiteral("now and then"));
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY2(editor->isVisible(), "an unreadable rule was saved");
+        QVERIFY(!editor->property("problem").toString().isEmpty());
+        key(Qt::Key_A, Qt::ControlModifier);
+        type(QStringLiteral("every thursday until 2099-01-31"));
+        QVERIFY(hasText(editor, QStringLiteral("↻ Every Thursday until 31 January 2099")));
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(!editor->isVisible());
+        const QString id = root->property("selectedId").toString();
+        const auto rule = [&] {
+            Task t;
+            return m_store->task(id, &t) ? repeatText(t.repeat) : QStringLiteral("<gone>");
+        };
+        QCOMPARE(rule(), QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20990131"));
+
+        // Reopened: the rule and its sentence; changed in Danish words.
+        key(Qt::Key_Return);
+        QVERIFY(editor->isVisible());
+        QVERIFY(hasText(editor, QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20990131")));
+        QVERIFY(hasText(editor, QStringLiteral("↻ Every Thursday until 31 January 2099")));
+        for (int i = 0; i < 4; ++i)
+            key(Qt::Key_Tab);
+        key(Qt::Key_A, Qt::ControlModifier);
+        type(QStringLiteral("hver anden torsdag"));
+        QVERIFY(hasText(editor, QStringLiteral("↻ Every 2 weeks on Thursday")));
+        key(Qt::Key_Return);
+        QCOMPARE(rule(), QStringLiteral("FREQ=WEEKLY;INTERVAL=2;BYDAY=TH"));
+
+        // Emptied: no longer repeats.
+        key(Qt::Key_Return);
+        for (int i = 0; i < 4; ++i)
+            key(Qt::Key_Tab);
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_Backspace);
+        QVERIFY(hasText(editor, QStringLiteral("Does not repeat")));
+        key(Qt::Key_Return);
+        QCOMPARE(rule(), QString());
+
+        // Deleting a repeating task names the rule in its message.
+        QVERIFY(m_actions->update(id, QJsonObject{{QStringLiteral("repeat"), QStringLiteral("FREQ=WEEKLY")}}, QStringLiteral("cli")).ok);
+        pump();
+        root->setProperty("selectedId", id);
+        key(Qt::Key_D);
+        QVERIFY(hasText(m_window->contentItem(), QStringLiteral("Deleted “Newsletter” and its repeat rule · Ctrl+Z brings it back")));
+        root->setProperty("selectedId", QString());
+        pump(100);
+    }
+
     void cleanupTestCase() {
         m_engine.reset();
         verifyNoQmlWarnings();

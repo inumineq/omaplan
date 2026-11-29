@@ -12,7 +12,9 @@ import Omaplan as Plan // qmllint disable import
 // inside its bar when it fits, otherwise beside it, and the tasks are packed
 // into lanes by bar, title and mark together, so nothing overlaps
 // (Timeline::layout). Drag a bar to move it, its right edge to change where
-// it ends. h/l pages, t goes to today, + / - zooms.
+// it ends. h/l pages, t goes to today, + / - zooms. A repeating task's later
+// occurrences in view are ghosts: muted bars that cannot be dragged; Enter or
+// a double-click opens the task they repeat.
 Item {
     id: gantt
 
@@ -38,8 +40,11 @@ Item {
         from: gantt.rangeStart
         to: Fmt.addDays(gantt.rangeStart, gantt.dayCount - 1)
     }
-    readonly property var rows: { void rangeModel.revision; return rangeModel.rows() }
-    // The work planned for each visible day (dayLoad in task.h).
+    // The later occurrences of the repeating tasks in view (PlanModel::ghosts).
+    readonly property var ghostRows: { void planModel.revision; return planModel.ghosts(rangeStart, Fmt.addDays(rangeStart, dayCount - 1)) }
+    readonly property var rows: { void rangeModel.revision; return rangeModel.rows().concat(ghostRows) }
+    // The work planned for each visible day (dayLoad in task.h): tasks only,
+    // not ghosts.
     readonly property var loads: { void planModel.revision; return planModel.dayLoads(rangeStart, dayCount) }
 
     // The hours each day shows: 07-19 by default, widened to fit the tasks
@@ -99,7 +104,7 @@ Item {
         return edge ? day * dayWidth : xOf(day, d.getHours() * 60 + d.getMinutes())
     }
     function labelOf(t) {
-        return (Fmt.valid(t.span.start) && !t.span.allDay ? Fmt.time(t.span.start) + "  " : "") + t.title
+        return (Fmt.valid(t.span.start) && !t.span.allDay ? Fmt.time(t.span.start) + "  " : "") + (t.repeat !== "" ? "↻ " : "") + t.title
     }
     // What the tooltip says: the title and when.
     function whenOf(t) {
@@ -112,7 +117,7 @@ Item {
         }
         if (Fmt.valid(s.mark))
             text += (text ? "  " : "") + "◆ " + at(s.mark, s.markAllDay)
-        return t.title + "\n" + text
+        return t.title + "\n" + text + (t.repeatText !== "" ? "\n↻ " + t.repeatText : "")
     }
 
     // Each task: where its bar, mark and title go, and its lane.
@@ -389,17 +394,18 @@ Item {
                     model: gantt.bars
                     delegate: Item {
                         id: row
-                        objectName: "timelineTask"
+                        objectName: ghost ? "timelineGhost" : "timelineTask"
                         required property var modelData
                         readonly property var task: modelData.task
                         readonly property real origin: modelData.start
                         readonly property bool done: task.status === "done"
-                        readonly property bool overdue: !done && (Fmt.valid(task.deadline) ? Fmt.daysBetween(task.deadline, gantt.today) > 0
+                        readonly property bool ghost: !!task.ghost
+                        readonly property bool overdue: !done && !ghost && (Fmt.valid(task.deadline) ? Fmt.daysBetween(task.deadline, gantt.today) > 0
                                                                                             : Fmt.daysBetween(task.start, gantt.today) > 0)
                         readonly property bool selected: win.selectedId === task.taskId
                         readonly property string projectColor: gantt.projectColorOf(task)
                         readonly property color tint: projectColor !== "" ? projectColor : theme.accent
-                        readonly property bool solid: !task.span.allDay && !done
+                        readonly property bool solid: !task.span.allDay && !done && !ghost
                         readonly property bool inside: modelData.side === "inside"
                         // Drag offsets while moving the task or its right edge.
                         property real moveDx: 0
@@ -427,11 +433,12 @@ Item {
                             width: Math.max(6, row.modelData.barEnd - row.modelData.barStart + row.resizeDx)
                             height: parent.height
                             radius: Math.min(4, theme.radius)
-                            color: row.done ? theme.surface : row.solid ? row.tint : Qt.tint(theme.background, Qt.alpha(row.tint, 0.28))
-                            border.color: row.overdue ? theme.danger : row.done ? theme.border : "transparent"
+                            color: row.done ? theme.surface : row.ghost ? Qt.tint(theme.background, Qt.alpha(row.tint, 0.08))
+                                 : row.solid ? row.tint : Qt.tint(theme.background, Qt.alpha(row.tint, 0.28))
+                            border.color: row.overdue ? theme.danger : row.done ? theme.border : row.ghost ? Qt.alpha(row.tint, 0.4) : "transparent"
                             border.width: 1
                             Rectangle {
-                                visible: row.task.priority === 1 && !row.done && !row.modelData.cutStart
+                                visible: row.task.priority === 1 && !row.done && !row.ghost && !row.modelData.cutStart
                                 width: 4
                                 height: parent.height
                                 radius: 2
@@ -458,7 +465,7 @@ Item {
                             width: gantt.markSize
                             height: gantt.markSize
                             rotation: 45
-                            color: row.done ? theme.muted : theme.danger
+                            color: row.done || row.ghost ? theme.muted : theme.danger
                             border.color: row.selected && !row.modelData.hasBar ? theme.foreground : "transparent"
                             border.width: 2
                         }
@@ -492,12 +499,13 @@ Item {
                             // On a project colour (lifted to read on the background)
                             // the background reads in turn; on the accent, its own
                             // foreground; on the pale whole-day fill, the text colour.
-                            color: row.done ? theme.muted
+                            color: row.done || row.ghost ? theme.muted
                                  : row.inside && row.solid ? (row.projectColor !== "" ? theme.background : theme.accentForeground)
                                  : theme.foreground
                         }
 
                         // Move: drag the task; it snaps to a quarter hour, or a day.
+                        // A ghost is only picked.
                         MouseArea {
                             objectName: "timelineGrip"
                             property real pressX
@@ -505,7 +513,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             preventStealing: true
-                            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                            cursorShape: row.ghost ? Qt.PointingHandCursor : dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                             ToolTip.visible: containsMouse && !pressed
                             ToolTip.delay: 600
                             ToolTip.text: gantt.whenOf(row.task)
@@ -518,7 +526,7 @@ Item {
                                 if (!pressed)
                                     return
                                 const dx = mapToItem(lanesArea, mouse.x, 0).x - pressX
-                                dragging = dragging || Math.abs(dx) >= 6
+                                dragging = !row.ghost && (dragging || Math.abs(dx) >= 6)
                                 if (dragging)
                                     row.moveDx = dx
                             }
@@ -535,7 +543,7 @@ Item {
                         // Resize: drag the bar's right edge.
                         MouseArea {
                             objectName: "timelineResize"
-                            visible: row.modelData.hasBar && !row.modelData.cutEnd
+                            visible: row.modelData.hasBar && !row.modelData.cutEnd && !row.ghost
                             x: bar.x + bar.width - width
                             width: Math.min(10, bar.width / 2)
                             height: parent.height

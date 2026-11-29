@@ -190,6 +190,7 @@ Item {
                 durationMinutes: model.durationMinutes
                 deadline: model.deadline
                 deadlineHasTime: model.deadlineHasTime
+                repeatText: model.repeatText
                 showDate: root.grouping !== "date"
                 showProject: root.grouping !== "project"
             }

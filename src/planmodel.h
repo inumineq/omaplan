@@ -47,6 +47,8 @@ public:
         ModifiedRole,
         DayKeyRole,         // ISO day the task belongs to (start, else deadline); "" when undated
         SpanRole,           // its extent on the timeline (taskSpan) as a map
+        RepeatRole,         // the repeat rule's text, "" without one
+        RepeatTextRole,     // its sentence ("Every Thursday"), or that this build cannot read it
     };
 
     explicit PlanModel(Store *store, QObject *parent = nullptr);
@@ -64,6 +66,17 @@ public:
     // dayLoad (task.h) for `days` days from `from`: one {minutes, unsized}
     // map per day. A binding that reads `revision` follows every change.
     Q_INVOKABLE QVariantList dayLoads(const QDate &from, int days) const;
+    // The future occurrences of the open repeating tasks whose date lies in
+    // [from, to], from occurrences() in task.h: the views draw them as
+    // read-only ghosts. Each is a row map like SortProxy::rows() gives, the
+    // occurrence's dates in it, plus "ghost": true and "ghostOf", the id of
+    // the task it repeats; its own "taskId" is ghostId(). At most
+    // kGhostsPerTask per task, so "daily forever" cannot fill a month.
+    Q_INVOKABLE QVariantList ghosts(const QDate &from, const QDate &to) const;
+    static constexpr int kGhostsPerTask = 8;
+    // "<task id>#<n>": a ghost's own id, so a view can select it; never a
+    // task's (ids are UUIDs).
+    static QString ghostId(const QString &taskId, int index);
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;

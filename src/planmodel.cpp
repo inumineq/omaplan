@@ -107,30 +107,28 @@ int PlanModel::rowCount(const QModelIndex &parent) const {
     return parent.isValid() ? 0 : m_tasks.size();
 }
 
-QVariant PlanModel::data(const QModelIndex &index, int role) const {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_tasks.size())
-        return {};
-    const Task &task = m_tasks.at(index.row());
+// One role of one task: PlanModel::data, and the ghosts' row maps.
+static QVariant roleValue(const Task &task, int role) {
     switch (role) {
-    case IdRole: return task.id;
-    case TitleRole: return task.title;
-    case NotesRole: return task.notes;
-    case ProjectRole: return task.project;
-    case PriorityRole: return task.priority;
-    case StatusRole: return Task::statusToString(task.status);
-    case StartRole: return task.start;
-    case StartHasTimeRole: return task.startHasTime;
-    case StartDateRole: return task.start.isValid() ? task.start.date() : QDate();
-    case DurationRole: return task.durationMinutes;
-    case DeadlineRole: return task.deadline;
-    case DeadlineHasTimeRole: return task.deadlineHasTime;
-    case DeadlineDateRole: return task.deadline.isValid() ? task.deadline.date() : QDate();
-    case GuessesRole: return task.guesses;
-    case CreatedRole: return task.created;
-    case ModifiedRole: return task.modified;
-    case DayKeyRole:
+    case PlanModel::IdRole: return task.id;
+    case PlanModel::TitleRole: return task.title;
+    case PlanModel::NotesRole: return task.notes;
+    case PlanModel::ProjectRole: return task.project;
+    case PlanModel::PriorityRole: return task.priority;
+    case PlanModel::StatusRole: return Task::statusToString(task.status);
+    case PlanModel::StartRole: return task.start;
+    case PlanModel::StartHasTimeRole: return task.startHasTime;
+    case PlanModel::StartDateRole: return task.start.isValid() ? task.start.date() : QDate();
+    case PlanModel::DurationRole: return task.durationMinutes;
+    case PlanModel::DeadlineRole: return task.deadline;
+    case PlanModel::DeadlineHasTimeRole: return task.deadlineHasTime;
+    case PlanModel::DeadlineDateRole: return task.deadline.isValid() ? task.deadline.date() : QDate();
+    case PlanModel::GuessesRole: return task.guesses;
+    case PlanModel::CreatedRole: return task.created;
+    case PlanModel::ModifiedRole: return task.modified;
+    case PlanModel::DayKeyRole:
         return task.start.isValid() || task.deadline.isValid() ? effectiveDate(task).toString(Qt::ISODate) : QString();
-    case SpanRole: {
+    case PlanModel::SpanRole: {
         const TaskSpan span = taskSpan(task);
         return QVariantMap{{QStringLiteral("start"), span.start},
                            {QStringLiteral("end"), span.end},
@@ -139,8 +137,42 @@ QVariant PlanModel::data(const QModelIndex &index, int role) const {
                            {QStringLiteral("mark"), span.mark},
                            {QStringLiteral("markAllDay"), span.markAllDay}};
     }
+    case PlanModel::RepeatRole: return repeatText(task.repeat);
+    case PlanModel::RepeatTextRole: return describeRepeat(task.repeat, QDate::currentDate());
     default: return {};
     }
+}
+
+QVariant PlanModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_tasks.size())
+        return {};
+    return roleValue(m_tasks.at(index.row()), role);
+}
+
+QString PlanModel::ghostId(const QString &taskId, int index) {
+    return taskId + QLatin1Char('#') + QString::number(index);
+}
+
+QVariantList PlanModel::ghosts(const QDate &from, const QDate &to) const {
+    QVariantList out;
+    const QHash<int, QByteArray> names = roleNames();
+    for (const Task &task : m_tasks) {
+        if (task.status != Task::Status::Todo || !std::holds_alternative<Recurrence>(task.repeat))
+            continue;
+        for (const Occurrence &occurrence : occurrences(task, from, to, kGhostsPerTask)) {
+            Task ghost = task;
+            ghost.id = ghostId(task.id, occurrence.index);
+            ghost.start = occurrence.start;
+            ghost.deadline = occurrence.deadline;
+            QVariantMap map;
+            for (auto it = names.begin(); it != names.end(); ++it)
+                map.insert(QString::fromLatin1(it.value()), roleValue(ghost, it.key()));
+            map.insert(QStringLiteral("ghost"), true);
+            map.insert(QStringLiteral("ghostOf"), task.id);
+            out << map;
+        }
+    }
+    return out;
 }
 
 QHash<int, QByteArray> PlanModel::roleNames() const {
@@ -163,6 +195,8 @@ QHash<int, QByteArray> PlanModel::roleNames() const {
         {ModifiedRole, "modified"},
         {DayKeyRole, "dayKey"},
         {SpanRole, "span"},
+        {RepeatRole, "repeat"},
+        {RepeatTextRole, "repeatText"},
     };
 }
 

@@ -6,7 +6,8 @@ import QtQuick.Layouts
 
 // Edit a task (e, Enter or double-click) or create one yourself without AI
 // (a). Dates are written as in the CLI ("friday 10", "2026-12-01 14:30") and
-// shown while typing. Enter or Ctrl+Enter saves, Esc cancels (asking first
+// shown while typing; so is a repeat rule ("every thursday", "hver anden
+// uge"), as a sentence. Enter or Ctrl+Enter saves, Esc cancels (asking first
 // when something was changed), Ctrl+Delete deletes.
 Rectangle {
     id: editor
@@ -20,11 +21,13 @@ Rectangle {
     property int priority: 3
 
     signal saved(string message)
-    signal deleted(string title)
+    signal deleted(string title, bool repeated)
 
     function isoText(text, hasTime) {
         return text ? (hasTime ? text.replace("T", " ") : text.slice(0, 10)) : ""
     }
+    // The stored rule's text ("FREQ=WEEKLY;BYDAY=TH"), "" without one.
+    function ruleText(t) { return t && t.repeat ? t.repeat.rule : "" }
     function openTask(id) {
         const r = actions.guiTask(id)
         if (!r.ok) {
@@ -39,6 +42,7 @@ Rectangle {
         durationField.text = t.duration_minutes > 0 ? String(t.duration_minutes) : ""
         deadlineField.text = isoText(t.deadline, t.deadline_has_time)
         projectField.text = t.project
+        repeatField.text = ruleText(t)
         notes.text = t.notes
         priority = t.priority
         done = t.status === "done"
@@ -52,6 +56,7 @@ Rectangle {
         durationField.text = fields.duration || ""
         deadlineField.text = fields.deadline || ""
         projectField.text = fields.project || ""
+        repeatField.text = fields.repeat || ""
         notes.text = ""
         priority = 3
         done = false
@@ -79,7 +84,7 @@ Rectangle {
         return {
             "title": titleField.text, "start": startField.text, "duration": durationField.text.trim() === "" ? "0" : durationField.text,
             "deadline": deadlineField.text, "project": projectField.text, "notes": notes.text,
-            "priority": String(priority), "status": done ? "done" : "todo"
+            "priority": String(priority), "status": done ? "done" : "todo", "repeat": repeatField.text.trim()
         }
     }
     // Only the fields that differ from the task as it was opened, so a save
@@ -90,7 +95,7 @@ Rectangle {
         const before = {
             "title": t.title, "start": isoText(t.start, t.start_has_time), "duration": String(t.duration_minutes),
             "deadline": isoText(t.deadline, t.deadline_has_time), "project": t.project, "notes": t.notes,
-            "priority": String(t.priority), "status": t.status
+            "priority": String(t.priority), "status": t.status, "repeat": ruleText(t)
         }
         const changed = {}
         for (const key in now)
@@ -101,7 +106,7 @@ Rectangle {
     // Whether closing now loses anything: a change to the task, or for a new
     // task anything filled in at all.
     readonly property bool dirty: visible && (taskId !== "" ? Object.keys(changedFields()).length > 0
-        : [titleField.text, startField.text, durationField.text, deadlineField.text, projectField.text, notes.text]
+        : [titleField.text, startField.text, durationField.text, deadlineField.text, projectField.text, repeatField.text, notes.text]
               .some(text => text.trim() !== "") || priority !== 3 || done)
     function save() {
         if (taskId !== "" && Object.keys(changedFields()).length === 0) {
@@ -126,7 +131,7 @@ Rectangle {
             return
         }
         visible = false
-        deleted(original.title)
+        deleted(original.title, !!original.repeat)
     }
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: editor.visible; onActivated: editor.save() }
@@ -141,15 +146,24 @@ Rectangle {
     // the edits away.
     MouseArea { anchors.fill: parent }
 
-    // A labelled field; date fields show how the text will be read.
+    // A labelled field; date and repeat fields show how the text will be read.
     component Field: ColumnLayout {
         id: fieldBox
         property string label
         property bool isDate: false
+        property bool isRepeat: false
         property alias input: textField
         property alias text: textField.text
         property string placeholder: ""
-        readonly property var parsed: isDate && textField.text.trim() !== "" ? Fmt.parseDate(textField.text) : null
+        // A stored rule this build cannot read stays as it is until changed.
+        readonly property bool keptRule: {
+            const kept = isRepeat && editor.taskId !== "" ? editor.original.repeat : null
+            return !!kept && !kept.supported && textField.text === kept.rule
+        }
+        readonly property var parsed: textField.text.trim() === "" || keptRule ? null
+                                      : isDate ? Fmt.parseDate(textField.text)
+                                      : isRepeat ? Fmt.parseRepeat(textField.text, startField.text, deadlineField.text)
+                                      : null
         Layout.alignment: Qt.AlignTop
         spacing: 3
         Text { textFormat: Text.PlainText; font.family: theme.fontFamily; text: fieldBox.label; color: theme.muted; font.pixelSize: Math.round(11 * theme.textScale) }
@@ -177,16 +191,20 @@ Rectangle {
         Text {
             textFormat: Text.PlainText
             font.family: theme.fontFamily
-            visible: fieldBox.isDate
+            visible: fieldBox.isDate || fieldBox.isRepeat
             Layout.fillWidth: true
             elide: Text.ElideRight
             font.pixelSize: Math.round(11 * theme.textScale)
             color: fieldBox.parsed && !fieldBox.parsed.ok ? theme.danger : theme.muted
             text: {
+                if (fieldBox.keptRule)
+                    return "↻ " + actions.guiRepeatText(fieldBox.text)
                 if (!fieldBox.parsed)
-                    return " "
+                    return fieldBox.isRepeat ? qsTr("Does not repeat") : " "
                 if (!fieldBox.parsed.ok)
                     return fieldBox.parsed.error
+                if (fieldBox.isRepeat)
+                    return "↻ " + fieldBox.parsed.text
                 const d = Fmt.fromIso(fieldBox.parsed.date)
                 return Fmt.capitalize(Fmt.dayLong(d)) + (fieldBox.parsed.hasTime ? " " + Fmt.time(d) : "")
             }
@@ -233,6 +251,14 @@ Rectangle {
                     input.validator: IntValidator { bottom: 0; top: 100000 }
                 }
                 Field { id: deadlineField; Layout.fillWidth: true; label: qsTr("Deadline"); isDate: true; placeholder: qsTr("e.g. 2026-12-01") }
+            }
+            // Words or a rule; emptied, the task stops repeating.
+            Field {
+                id: repeatField
+                Layout.fillWidth: true
+                label: qsTr("Repeat")
+                isRepeat: true
+                placeholder: qsTr("e.g. every thursday until 30 november")
             }
             RowLayout {
                 Layout.fillWidth: true

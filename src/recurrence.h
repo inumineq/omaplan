@@ -94,4 +94,8 @@ using Repeat = std::variant<std::monostate, Recurrence, UnsupportedRule>;
 Repeat repeatFromText(const QString &text);
 // Repeat -> the text stored and exported; empty for no rule.
 QString repeatText(const Repeat &repeat);
+// The sentence for what a task carries ("Every Thursday until 30
+// November"), "repeats (unsupported rule)" for a rule this build cannot
+// read, empty for none.
+QString describeRepeat(const Repeat &repeat, const QDate &today);
 inline bool hasRepeat(const Repeat &repeat) { return !std::holds_alternative<std::monostate>(repeat); }

@@ -144,8 +144,5 @@ QJsonObject Actions::guiParseRepeat(const QString &text, const QString &start, c
 }
 
 QString Actions::guiRepeatText(const QString &stored) const {
-    const Repeat repeat = repeatFromText(stored);
-    if (const auto *rule = std::get_if<Recurrence>(&repeat))
-        return rule->describe(QDate::currentDate());
-    return hasRepeat(repeat) ? tr("repeats (unsupported rule)") : QString();
+    return describeRepeat(repeatFromText(stored), QDate::currentDate());
 }
