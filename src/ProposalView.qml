@@ -7,9 +7,11 @@ import QtQuick.Layouts
 // The AI engine's proposal as an editable list, before anything is stored.
 // Fields the engine guessed are marked. Edit right in the fields (dates as in
 // the CLI: "friday 10"), delete with Ctrl+Delete and add with Ctrl+N.
-// Ctrl+Enter approves, Esc discards. In Compare two engines' proposals stand
-// side by side; Ctrl+1 / Ctrl+2 approves one of them (Alt+←/→ selects).
-// Engine errors are shown here with the engine's raw answer.
+// Ctrl+Enter approves, Esc discards (asking first). In Compare two engines'
+// proposals stand side by side; Ctrl+1 / Ctrl+2 approves one of them
+// (Alt+←/→ selects). Engine errors are shown here with the engine's raw
+// answer; once every engine failed, Ctrl+R tries again and Ctrl+E opens the
+// editor instead.
 Rectangle {
     id: overlay
     color: Qt.alpha(theme.background, 0.82) // a scrim in the theme's own colour, light or dark
@@ -26,6 +28,9 @@ Rectangle {
     property int focusTask: -1
     property string problem: ""         // why approve was refused
     readonly property bool comparing: columns.length === 2
+    // A proposal the user could still approve, or has edited: Esc asks.
+    readonly property bool hasProposal: visible && columns.some(c => c.state === "ready")
+    readonly property bool failed: columns.length > 0 && columns.every(c => c.state === "error")
 
     signal approved(int count)
     signal retryRequested(string text)
@@ -106,6 +111,16 @@ Rectangle {
         actions.guiCancelProposal()
         visible = false
     }
+    // Esc: what is still waiting or has failed closes at once (the text is
+    // kept in the input); a proposal only once the user says so.
+    function discard() {
+        if (!hasProposal) {
+            close()
+            return
+        }
+        confirm.ask(qsTr("Discard the proposal?"), qsTr("The proposed tasks and your edits to them are not added."),
+                    qsTr("Discard"), qsTr("Keep the proposal"), overlay.close)
+    }
 
     function setField(col, task, key, value) {
         columns[col].tasks[task][key] = value
@@ -181,10 +196,10 @@ Rectangle {
     Shortcut { sequence: "Ctrl+N"; enabled: overlay.visible; onActivated: overlay.addTask(overlay.selected) }
     Shortcut { sequence: "Ctrl+Delete"; enabled: overlay.visible && overlay.currentTask >= 0
         onActivated: overlay.removeTask(overlay.currentCol, overlay.currentTask) }
-    Shortcut { sequence: "Esc"; enabled: overlay.visible; onActivated: overlay.close() }
-    Shortcut { sequence: "Ctrl+R"; enabled: overlay.visible
+    Shortcut { sequence: "Esc"; enabled: overlay.visible; onActivated: overlay.discard() }
+    Shortcut { sequence: "Ctrl+R"; enabled: overlay.visible && overlay.failed
         onActivated: { overlay.close(); overlay.retryRequested(overlay.text) } }
-    Shortcut { sequence: "Ctrl+E"; enabled: overlay.visible
+    Shortcut { sequence: "Ctrl+E"; enabled: overlay.visible && overlay.failed
         onActivated: { overlay.close(); overlay.createYourselfRequested(overlay.text) } }
 
     MouseArea { anchors.fill: parent } // modal: clicks do not reach the views
@@ -260,8 +275,7 @@ Rectangle {
                 color: theme.muted
                 font.pixelSize: Math.round(12 * theme.textScale)
                 text: {
-                    const anyReady = overlay.columns.some(c => c.state === "ready")
-                    if (!anyReady && overlay.columns.every(c => c.state === "error"))
+                    if (overlay.failed)
                         return qsTr("Ctrl+R try again · Ctrl+E create the task yourself · Esc close")
                     return overlay.comparing
                         ? qsTr("Ctrl+1 / Ctrl+2 approve left / right · Alt+←/→ choose, Ctrl+Enter approves it · Ctrl+N add · Ctrl+Delete remove · Esc discard")

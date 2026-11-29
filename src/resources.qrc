@@ -18,6 +18,7 @@
         <file alias="ProposalColumn.qml">ProposalColumn.qml</file>
         <file alias="ProposalTask.qml">ProposalTask.qml</file>
         <file alias="TaskEditor.qml">TaskEditor.qml</file>
+        <file alias="ConfirmOverlay.qml">ConfirmOverlay.qml</file>
         <file alias="Fmt.qml">Fmt.qml</file>
         <file alias="qmldir">qmldir</file>
         <file alias="omaplan.svg">../share/omaplan.svg</file>

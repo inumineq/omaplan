@@ -674,6 +674,65 @@ private slots:
         pump(100);
     }
 
+    // A proposal, and the user's edits to it, are never thrown away unasked:
+    // Ctrl+R and Ctrl+E do nothing while there is one, and Esc asks. Once
+    // every engine failed, they try again and open the editor. No engine runs.
+    void proposalAsksBeforeDiscarding() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QQuickItem *input = findType(m_window->contentItem(), "InputOverlay");
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QVERIFY(proposal && confirm && input && editor);
+        const QVariantMap answer{{QStringLiteral("tasks"), QVariantList{QVariantMap{{QStringLiteral("title"), QStringLiteral("Proposed")}}}}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, answer), Q_ARG(QVariant, QString()));
+        pump();
+        QVERIFY(hasText(proposal, QStringLiteral("Proposed")));
+        key(Qt::Key_R, Qt::ControlModifier);
+        key(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(!input->isVisible() && !editor->isVisible());
+
+        key(Qt::Key_Escape);
+        QVERIFY(confirm->isVisible());
+        QVERIFY(proposal->isVisible());
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape); // keeps the proposal
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(proposal->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Proposed")));
+        key(Qt::Key_Escape);
+        key(Qt::Key_Tab);
+        QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+        key(Qt::Key_Return); // Discard
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(!confirm->isVisible());
+
+        // An engine error: nothing to lose, so Esc closes, and the keys work.
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(editor->isVisible());
+        QMetaObject::invokeMethod(editor, "close");
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_R, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(input->isVisible());
+        key(Qt::Key_Escape);
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_Escape);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(!confirm->isVisible());
+        QMetaObject::invokeMethod(input, "clearDraft");
+        pump();
+    }
+
     // A proposal's task cards follow tasks added and removed in place.
     void proposalCardsFollowEdits() {
         QQuickItem *view = findType(m_window->contentItem(), "ProposalView");

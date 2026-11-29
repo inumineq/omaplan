@@ -30,7 +30,7 @@ ApplicationWindow {
     property bool helpVisible: false
     // Any overlay that takes the keyboard: the view keys are off meanwhile,
     // so typing "q" or "2" in a text field never quits or switches view.
-    readonly property bool modal: helpVisible || settingsPanel.visible || inputOverlay.visible || proposalView.visible || editor.visible
+    readonly property bool modal: helpVisible || settingsPanel.visible || inputOverlay.visible || proposalView.visible || editor.visible || confirm.visible
     // When an overlay closes, the keyboard goes back to the window. A hidden
     // text field that kept focus would otherwise swallow j, x, n, Ctrl+Z.
     onModalChanged: if (!modal) keySink.forceActiveFocus()
@@ -384,6 +384,13 @@ ApplicationWindow {
             anchors.fill: parent
             onSaved: message => win.notify(message)
             onDeleted: title => win.notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(title))
+        }
+
+        // Asks before a proposal, an edited task or a draft is lost; above
+        // every overlay.
+        ConfirmOverlay {
+            id: confirm
+            anchors.fill: parent
         }
 
         // Brief notice when another process (CLI, agent) changed the plan.
