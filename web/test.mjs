@@ -379,11 +379,11 @@ const pageDa = app.renderPage(plan, today, da);
 const texts = {
   en: ['<html lang="en">', 'Monday 23 November 2026', 'Mon 23/11', '1 h 30 min', 'deadline Friday 27 November 2026 at 12:00',
     'Exported <time datetime="2026-11-23T13:57:00+01:00">23 November 2026 at 13:57</time>', '>all day<', '>no date<', 'guessed: start, duration',
-    '<span class="badge badge-done">done</span>', '<summary>Notes</summary>', 'Read-only edition · <a href="plan.json">plan.json</a>', '<span class="count">1 task</span>',
+    '<span class="badge badge-done">done</span>', '<summary>Notes</summary>', 'Read-only edition · <a href="plan.json">plan.json</a> · <a href="plan.ics">Calendar feed</a>', '<span class="count">1 task</span>',
     'aria-label="Views"', '<a href="#overview">Overview</a>', '<title>Omaplan – read-only edition</title>'],
   da: ['<html lang="da">', 'Mandag 23. november 2026', 'Man 23/11', '1 t. 30 min', 'frist fredag 27. november 2026 kl. 12:00',
     'Eksporteret <time datetime="2026-11-23T13:57:00+01:00">23. november 2026 kl. 13:57</time>', '>heldag<', '>ingen dato<', 'gæt: start, varighed',
-    '<span class="badge badge-done">færdig</span>', '<summary>Noter</summary>', 'Læseudgave (kun læsning) · <a href="plan.json">plan.json</a>', '<span class="count">1 opgave</span>',
+    '<span class="badge badge-done">færdig</span>', '<summary>Noter</summary>', 'Læseudgave (kun læsning) · <a href="plan.json">plan.json</a> · <a href="plan.ics">Kalenderfeed</a>', '<span class="count">1 opgave</span>',
     'aria-label="Visninger"', '<a href="#overview">Overblik</a>', '<title>Omaplan – læseudgave</title>'],
 };
 for (const [lang, page] of [['en', pageEn], ['da', pageDa]]) {

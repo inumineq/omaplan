@@ -664,7 +664,8 @@ QString frame(const Texts &t, const QString &htmlStyle, const QString &meta, con
            + body + "\n"
            "</main>\n"
            "<footer class=\"footer\">\n"
-           "  <p>" + esc(t["footer"]) + u(" · <a href=\"plan.json\">plan.json</a></p>\n")
+           "  <p>" + esc(t["footer"]) + u(" · <a href=\"plan.json\">plan.json</a> · <a href=\"plan.ics\">")
+           + esc(t["calendarFeed"]) + u("</a></p>\n")
            + "</footer>\n"
              "<script src=\"app.js\"></script>\n"
              "</body>\n"

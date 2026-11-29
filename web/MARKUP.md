@@ -75,7 +75,7 @@ The examples below are the English rendering.
   <!-- four views, see below -->
 </main>
 <footer class="footer">
-  <p>Read-only edition · <a href="plan.json">plan.json</a></p>
+  <p>Read-only edition · <a href="plan.json">plan.json</a> · <a href="plan.ics">Calendar feed</a></p>
 </footer>
 <script src="app.js"></script>
 </body>
