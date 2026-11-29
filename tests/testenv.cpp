@@ -51,6 +51,10 @@ struct TestEnvironment {
         qunsetenv("OMAPLAN_DB");
         qunsetenv("OMAPLAN_SNAPSHOT");
         qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        // One zone for every run, and one with daylight saving time: a test
+        // about the hour that does not exist needs it, and a zone changed
+        // while a suite runs is not followed by the QML engine.
+        qputenv("TZ", "Europe/Copenhagen");
     }
 };
 
