@@ -230,12 +230,8 @@ static bool invertChange(Store *store, const Store::Change &change, const QStrin
     if (!ok)
         return false;
     *loggedId = store->logChange(source, kind, change.taskId, hasBefore ? &before : nullptr,
-                                 hasAfter ? &after : nullptr, undoOf);
-    if (*loggedId <= 0) {
-        *error = QCoreApplication::translate("Actions", "Could not write the change log");
-        return false;
-    }
-    return true;
+                                 hasAfter ? &after : nullptr, undoOf, error);
+    return *loggedId > 0;
 }
 
 ActionResult Actions::undo(const QString &source) {

@@ -55,11 +55,12 @@ public:
     // rules (validate()).
     bool insertTask(const Task &task, QString *error = nullptr);
     bool replaceTask(const Task &task, QString *error = nullptr);
+    // False with an error when no task has that id.
     bool deleteTask(const QString &id, QString *error = nullptr);
     // undoOf > 0 marks this entry as the undo of that change id. Returns the
-    // new change id, or 0 on error.
+    // new change id, or 0 with `error` set.
     qlonglong logChange(const QString &source, const QString &kind, const QString &taskId,
-                        const Task *before, const Task *after, qlonglong undoOf = 0);
+                        const Task *before, const Task *after, qlonglong undoOf = 0, QString *error = nullptr);
     // Marks an undo entry as redone by `redoId`.
     bool markRedone(qlonglong undoId, qlonglong redoId, QString *error = nullptr);
     // Transactions are BEGIN IMMEDIATE: the write lock is taken up front, so

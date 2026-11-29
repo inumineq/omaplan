@@ -447,11 +447,14 @@ bool Store::deleteTask(const QString &id, QString *error) {
         if (error) *error = query.lastError().text();
         return false;
     }
-    return query.numRowsAffected() > 0 || true;
+    if (query.numRowsAffected() > 0)
+        return true;
+    if (error) *error = tr("No task with id %1").arg(id);
+    return false;
 }
 
 qlonglong Store::logChange(const QString &source, const QString &kind, const QString &taskId,
-                           const Task *before, const Task *after, qlonglong undoOf) {
+                           const Task *before, const Task *after, qlonglong undoOf, QString *error) {
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral(
         "INSERT INTO changes (at, source, kind, task_id, before_json, after_json, undo_of, batch)"
@@ -466,8 +469,10 @@ qlonglong Store::logChange(const QString &source, const QString &kind, const QSt
                               : QString());
     query.addBindValue(undoOf > 0 ? QVariant(undoOf) : QVariant());
     query.addBindValue(m_batch.isEmpty() ? QVariant() : QVariant(m_batch));
-    if (!query.exec())
+    if (!query.exec()) {
+        if (error) *error = query.lastError().text();
         return 0;
+    }
     return query.lastInsertId().toLongLong();
 }
 
@@ -499,7 +504,7 @@ QString Store::createTask(const Task &input, const QString &source, QString *err
 
     if (!begin(error))
         return {};
-    if (!insertTask(task, error) || !logChange(source, QStringLiteral("create"), task.id, nullptr, &task)) {
+    if (!insertTask(task, error) || !logChange(source, QStringLiteral("create"), task.id, nullptr, &task, 0, error)) {
         rollback();
         return {};
     }
@@ -527,7 +532,7 @@ bool Store::updateTask(const Task &input, const QString &source, QString *error)
     }
     task.created = before.created;
     task.modified = QDateTime::currentDateTime();
-    if (!writeTask(task, true, error) || !logChange(source, QStringLiteral("update"), task.id, &before, &task)) {
+    if (!writeTask(task, true, error) || !logChange(source, QStringLiteral("update"), task.id, &before, &task, 0, error)) {
         rollback();
         return false;
     }
@@ -546,7 +551,7 @@ bool Store::removeTask(const QString &id, const QString &source, QString *error)
         rollback();
         return false;
     }
-    if (!deleteTask(id, error) || !logChange(source, QStringLiteral("delete"), id, &before, nullptr)) {
+    if (!deleteTask(id, error) || !logChange(source, QStringLiteral("delete"), id, &before, nullptr, 0, error)) {
         rollback();
         return false;
     }

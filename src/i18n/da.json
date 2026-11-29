@@ -70,7 +70,6 @@
   "Could not open %1": "Kunne ikke åbne %1",
   "Could not open the plan (%1): %2": "Kunne ikke åbne planen (%1): %2",
   "Could not start '%1'. %2": "Kunne ikke starte '%1'. %2",
-  "Could not write the change log": "Kunne ikke skrive ændringsloggen",
   "Created %1: %2": "Oprettet %1: %2",
   "Ctrl+%1 approve": "Ctrl+%1 godkender",
   "Ctrl+1 / Ctrl+2 approve left / right · Alt+←/→ choose, Ctrl+Enter approves it · Ctrl+N add · Ctrl+Delete remove · Esc discard": "Ctrl+1 / Ctrl+2 godkender venstre / højre · Alt+←/→ vælger, Ctrl+Enter godkender valgte · Ctrl+N tilføj · Ctrl+Delete fjern · Esc kassér",

@@ -890,6 +890,32 @@ private slots:
         QCOMPARE(store.changes().size(), 0); // rejected writes leave no change behind
     }
 
+    // Failed low-level writes say so: deleting a missing task is false, and
+    // a change log that cannot be written gives its error, not silence.
+    void storeWritesReportTheirFailures()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath("test.db"));
+        QString error;
+        QVERIFY(store.open(&error));
+        QVERIFY(!store.deleteTask(Task::newId(), &error));
+        QVERIFY(!error.isEmpty());
+
+        QSqlQuery q(store.database());
+        QVERIFY(q.exec(QStringLiteral("CREATE TRIGGER no_log BEFORE INSERT ON changes "
+                                      "BEGIN SELECT RAISE(ABORT, 'change log is full'); END")));
+        error.clear();
+        QVERIFY(store.logChange(QStringLiteral("cli"), QStringLiteral("create"), Task::newId(), nullptr, nullptr,
+                                0, &error) == 0);
+        QVERIFY2(error.contains(QStringLiteral("change log is full")), qPrintable(error));
+        Task task;
+        task.title = QStringLiteral("Blog");
+        error.clear();
+        QCOMPARE(store.createTask(task, QStringLiteral("cli"), &error), QString());
+        QVERIFY2(error.contains(QStringLiteral("change log is full")), qPrintable(error));
+        QCOMPARE(store.tasks().size(), 0);
+    }
+
     void migrationFromEmptyDatabase()
     {
         QTemporaryDir dir;
