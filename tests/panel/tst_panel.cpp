@@ -498,6 +498,71 @@ private slots:
         root->setProperty("currentView", 0);
     }
 
+    // The week opens at 07:00 with that hour's label whole, not cut by the
+    // top of the grid, also at a larger text size.
+    void weekShowsTheFirstHourLabelWhole() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("calendarMode", "month");
+        root->setProperty("currentView", 1);
+        pump(100);
+        root->setProperty("calendarMode", "week");
+        pump(300);
+        const QString seven = QLocale().toString(QTime(7, 0), QStringLiteral("HH:mm"));
+        QQuickItem *label = textItem(m_window->contentItem(), seven);
+        QVERIFY(label);
+        QQuickItem *grid = label->parentItem();
+        while (grid && !grid->clip())
+            grid = grid->parentItem();
+        QVERIFY(grid);
+        const QRectF r = label->mapRectToItem(grid, QRectF(0, 0, label->width(), label->height()));
+        QVERIFY2(r.top() >= 0 && r.bottom() <= grid->height(), qPrintable(QStringLiteral("07:00 from %1 to %2").arg(r.top()).arg(r.bottom())));
+        root->setProperty("currentView", 0);
+        pump(100);
+    }
+
+    // A task's time stays whole in its row, also after the text size grows
+    // under a row that is already laid out.
+    void taskTimesStayWhole() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("currentView", 0);
+        Task t;
+        t.title = QStringLiteral("Timed");
+        t.start = QDateTime(QDate::currentDate(), QTime(9, 0));
+        t.startHasTime = true;
+        t.durationMinutes = 90;
+        const ActionResult created = m_actions->create(t, QStringLiteral("cli"));
+        QVERIFY(created.ok);
+        pump(200);
+        const QRegularExpression time(QStringLiteral("^09:00.10:30$"));
+        const auto timeText = [&] {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *i) {
+                if (i->isVisible() && i->inherits("QQuickText") && time.match(i->property("text").toString()).hasMatch())
+                    found = i;
+                for (QQuickItem *c : i->childItems())
+                    walk(c);
+            };
+            walk(m_window->contentItem());
+            return found;
+        };
+        QVERIFY(timeText());
+        QVERIFY(!timeText()->property("truncated").toBool());
+
+        const QString shell = m_dir.filePath(QStringLiteral("omarchy/shell.toml"));
+        QFile f(shell);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[font]\nbase-size = 18\n");
+        f.close();
+        QTRY_VERIFY_WITH_TIMEOUT(m_theme->textScale() > 1.0, 3000);
+        pump(200);
+        const bool truncated = timeText()->property("truncated").toBool();
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE_WITH_TIMEOUT(m_theme->textScale(), 1.0, 3000);
+        QVERIFY(m_actions->remove(created.payload.value("task").toObject().value("id").toString(), QStringLiteral("cli")).ok);
+        pump();
+        QVERIFY2(!truncated, "the time in the row is cut off after the text grew");
+    }
+
     // Dates and translated words re-render when the language or the first day
     // of the week changes while the window is open.
     void datesFollowLiveChanges() {

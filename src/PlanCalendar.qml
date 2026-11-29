@@ -326,11 +326,19 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 // Start at 07:00, or earlier when the week has an earlier task.
+                // The labels sit centred on their hour line, so stop half a
+                // label above it to show the first one whole.
                 function scrollToWorkday() {
                     let hour = 7
                     for (const b of cal.weekBlocks)
                         hour = Math.min(hour, Math.floor(b.top / 60))
-                    contentY = Math.min(hour * cal.hourHeight, Math.max(0, contentHeight - height))
+                    const top = Math.max(0, hour * cal.hourHeight - Math.ceil(hourLabelMetrics.height / 2))
+                    contentY = Math.min(top, Math.max(0, contentHeight - height))
+                }
+                FontMetrics {
+                    id: hourLabelMetrics
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(10 * theme.textScale)
                 }
                 Component.onCompleted: Qt.callLater(scrollToWorkday)
                 onHeightChanged: if (contentY === 0) Qt.callLater(scrollToWorkday)
@@ -353,7 +361,7 @@ Item {
                                 textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 width: cal.gutter - 8
-                                y: -7
+                                y: -Math.round(hourLabelMetrics.height / 2)
                                 visible: parent.index > 0
                                 horizontalAlignment: Text.AlignRight
                                 text: Fmt.hour(parent.index, false)
