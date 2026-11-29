@@ -106,12 +106,12 @@ ActionResult Actions::updateLocked(const QString &id, const QJsonObject &given, 
             return {false, tr("Unknown or read-only field: %1").arg(it.key()), {}, {}};
     bool ok = false;
     const Task patched = Task::fromJson(json, &ok);
-    if (!ok) {
-        const QString why = patched.validate();
-        return {false, why.isEmpty() ? tr("Invalid status or date in: %1").arg(
-                                           QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact)))
-                                     : why, {}, {}};
-    }
+    if (!ok)
+        return {false, tr("Invalid status or date in: %1").arg(
+                           QString::fromUtf8(QJsonDocument(patch).toJson(QJsonDocument::Compact))), {}, {}};
+    const QString why = patched.validate(&current);
+    if (!why.isEmpty())
+        return {false, why, {}, {}};
     if (!m_store->updateTask(patched, source, &error))
         return {false, error, {}, {}};
     QJsonObject payload;
@@ -193,7 +193,9 @@ static bool invertChange(Store *store, const Store::Change &change, const QStrin
     bool ok = false;
     Task before, after;
     bool hasBefore = false, hasAfter = false;
-    if (change.hasAfter && !change.hasBefore) {
+    if (change.damaged) {
+        *error = QCoreApplication::translate("Actions", "Change %1 cannot be undone").arg(change.id);
+    } else if (change.hasAfter && !change.hasBefore) {
         ok = store->deleteTask(change.after.id, error);
         before = change.after;
         hasBefore = true;

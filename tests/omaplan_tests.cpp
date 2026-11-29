@@ -2140,6 +2140,80 @@ private slots:
         QCOMPARE(actions.show(id).payload["task"].toObject()["title"].toString(), QStringLiteral("Titel"));
     }
 
+    // History written under looser rules (a project longer than today's 100
+    // characters) is still an update: undo restores it, never deletes.
+    void undoKeepsATaskWhoseHistoryPredatesTodaysRules()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath("test.db"));
+        QString error;
+        QVERIFY(store.open(&error));
+        Actions actions(&store);
+        Task task;
+        task.title = QStringLiteral("Old title");
+        const QString id = store.createTask(task, QStringLiteral("cli"), &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QVERIFY(store.task(id, &task));
+        const QString longProject(150, QLatin1Char('p'));
+        Task before = task;
+        before.project = longProject;
+        Task after = before; // the edit shortened the project
+        after.title = QStringLiteral("New title");
+        after.project = QStringLiteral("Client A");
+        QSqlQuery q(store.database());
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM changes")));
+        QVERIFY(q.prepare(QStringLiteral("UPDATE tasks SET title='New title', project='Client A' WHERE id=?")));
+        q.addBindValue(id);
+        QVERIFY(q.exec());
+        QVERIFY(store.logChange(QStringLiteral("cli"), QStringLiteral("update"), id, &before, &after) > 0);
+
+        const ActionResult undone = actions.undo(QStringLiteral("gui"));
+        QVERIFY2(undone.ok, qPrintable(undone.error));
+        Task restored;
+        QVERIFY2(store.task(id, &restored, &error), qPrintable(error));
+        QCOMPARE(restored.title, QStringLiteral("Old title"));
+        QCOMPARE(restored.project, longProject);
+
+        // A side that does not parse is an error, and nothing changes.
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM changes")));
+        QVERIFY(store.logChange(QStringLiteral("cli"), QStringLiteral("update"), id, &before, &after) > 0);
+        QVERIFY(q.exec(QStringLiteral("UPDATE changes SET before_json='{\"id\":\"x\",\"status\":\"maybe\"}'")));
+        const ActionResult refused = actions.undo(QStringLiteral("gui"));
+        QVERIFY(!refused.ok);
+        QVERIFY2(!refused.error.isEmpty(), "no error text");
+        QVERIFY(store.task(id, &restored, &error));
+        QCOMPARE(restored.title, QStringLiteral("Old title"));
+    }
+
+    // A stored value that today's rules reject (here a long project) does
+    // not lock the task: its other fields stay editable.
+    void aTaskWithALegacyValueStaysEditable()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath("test.db"));
+        QString error;
+        QVERIFY(store.open(&error));
+        Actions actions(&store);
+        Task task;
+        task.title = QStringLiteral("Blog");
+        const QString id = actions.create(task, QStringLiteral("cli")).payload["task"].toObject()["id"].toString();
+        QSqlQuery q(store.database());
+        QVERIFY(q.prepare(QStringLiteral("UPDATE tasks SET project=? WHERE id=?")));
+        q.addBindValue(QString(150, QLatin1Char('p')));
+        q.addBindValue(id);
+        QVERIFY(q.exec());
+
+        const ActionResult done = actions.setDone(id, true, QStringLiteral("cli"));
+        QVERIFY2(done.ok, qPrintable(done.error));
+        QJsonObject patch;
+        patch["title"] = QStringLiteral("Blog post");
+        const ActionResult edited = actions.update(id, patch, QStringLiteral("cli"));
+        QVERIFY2(edited.ok, qPrintable(edited.error));
+        // A new invalid value is still refused.
+        patch = QJsonObject{{"project", QString(120, QLatin1Char('q'))}};
+        QVERIFY(!actions.update(id, patch, QStringLiteral("cli")).ok);
+    }
+
     void dateConventionsFollowLanguageAndConfig()
     {
         // Danish and (British) English: D/M, 12.12 is a time, Monday, 24 h.

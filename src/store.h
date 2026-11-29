@@ -50,7 +50,9 @@ public:
     QList<Task> tasks(QString *error = nullptr) const;
 
     // Low-level writes without a change-log entry, for Actions' undo, which
-    // combines them with logChange() inside one transaction.
+    // combines them with logChange() inside one transaction. They restore a
+    // state the change log recorded, so they check only the id, not today's
+    // rules (validate()).
     bool insertTask(const Task &task, QString *error = nullptr);
     bool replaceTask(const Task &task, QString *error = nullptr);
     bool deleteTask(const QString &id, QString *error = nullptr);
@@ -96,6 +98,7 @@ public:
         Task after;       // set for create/update/undo
         bool hasBefore = false;
         bool hasAfter = false;
+        bool damaged = false; // a side is present but does not parse
         qlonglong undoOf = 0; // set on undo entries: the change they invert
         qlonglong redoOf = 0; // set on undo entries once a redo has re-applied it
         QString batch;        // changes made as one step share a batch id
