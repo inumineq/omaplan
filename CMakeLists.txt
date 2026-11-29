@@ -38,7 +38,9 @@ target_link_libraries(omaplan PRIVATE omaplan_core)
 # source tree, so they live one directory below it, in build/tests.
 enable_testing()
 function(omaplan_test name)
-  add_executable(${name} ${ARGN})
+  # testenv.cpp gives each test process its own HOME, XDG dirs and a PATH
+  # without any real AI engine.
+  add_executable(${name} ${ARGN} tests/testenv.cpp)
   target_link_libraries(${name} PRIVATE omaplan_core Qt6::Test)
   target_compile_definitions(${name} PRIVATE
     OMAPLAN_SRC="${CMAKE_SOURCE_DIR}/src"

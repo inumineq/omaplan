@@ -759,14 +759,21 @@ private slots:
         auto claude = createClaudeEngine();
         QCOMPARE(vibe->id(), QStringLiteral("vibe"));
         QCOMPARE(claude->id(), QStringLiteral("claude"));
-        // available() must not crash and must name the tool when missing.
-        QString why;
-        const bool vibeOk = vibe->available(&why);
-        if (!vibeOk)
-            QVERIFY(why.contains(QStringLiteral("vibe")));
-        const bool claudeOk = claude->available(&why);
-        if (!claudeOk)
-            QVERIFY(why.contains(QStringLiteral("claude")));
+        // PATH holds only a fake vibe: vibe is available, claude is not, and
+        // the reason names the missing tool.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(writeFakeTool(dir.path(), QStringLiteral("vibe"), QStringLiteral("#!/bin/sh\nexit 1\n")));
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", dir.path().toLocal8Bit());
+        QString vibeWhy;
+        QString claudeWhy;
+        const bool vibeOk = vibe->available(&vibeWhy);
+        const bool claudeOk = claude->available(&claudeWhy);
+        qputenv("PATH", oldPath);
+        QVERIFY2(vibeOk, qPrintable(vibeWhy));
+        QVERIFY(!claudeOk);
+        QVERIFY2(claudeWhy.contains(QStringLiteral("'claude'")), qPrintable(claudeWhy));
     }
 
     void isolatedWorkingDirectoryIsEmptyTempDir()

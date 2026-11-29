@@ -55,7 +55,9 @@ in an Arch container and reads the dependencies from Omaplan's recipe in
 [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs). Until that recipe is published, it falls back to the copy
 in `ci/PKGBUILD`, which is the workflow's one difference from the shared file and goes away with the copy.
 
-No test calls a real AI. Engines are replaced by fakes or by the `command` engine with a fixture. To try a real
+No test calls a real AI. Engines are replaced by fakes or by the `command` engine with a fixture. Every Qt test
+binary links `tests/testenv.cpp`, which gives the process a fresh `HOME`, XDG directories and a `PATH` of plain tools
+only, so no test reads your `config.toml` or finds a real `claude` or `vibe`; a test that needs one writes a fake. To try a real
 engine by hand, run `bin/smoke-ai [engine]` with a temporary `OMAPLAN_DB`. It is never part of `bin/test`.
 
 ## Install a local build

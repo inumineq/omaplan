@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimeZone>
@@ -180,6 +181,18 @@ private slots:
     void initTestCase() {
         QVERIFY(m_scratch.isValid());
         qputenv("OMAPLAN_SNAPSHOT", m_scratch.filePath(QStringLiteral("plan.json")).toLocal8Bit());
+    }
+
+    // tests/testenv.cpp: no real engine on PATH and none of the developer's
+    // own files, whatever is installed on the machine running the tests.
+    void testEnvironmentIsIsolated() {
+        for (const char *engine : {"claude", "vibe", "omarchy", "ollama", "codex"})
+            QVERIFY2(QStandardPaths::findExecutable(QString::fromLatin1(engine)).isEmpty(), engine);
+        QVERIFY(!qEnvironmentVariable("PATH").contains(QLatin1Char(':')));
+        const QString home = QDir::homePath();
+        QVERIFY2(home.startsWith(QDir::tempPath()), qPrintable(home));
+        QVERIFY(AppConfig::defaultPath().startsWith(home));
+        QVERIFY(Store::standardPath().startsWith(home));
     }
 
     void snapshotPathPrecedence() {
@@ -3176,8 +3189,7 @@ private slots:
         cfg.write(QStringLiteral("[engine]\ncommand = \"sh %1\"\n").arg(script.fileName()).toUtf8());
         cfg.close();
         qputenv("OMAPLAN_CONFIG", cfg.fileName().toLocal8Bit());
-        const QByteArray oldPath = qgetenv("PATH");
-        qputenv("PATH", "/usr/bin:/bin"); // no claude here
+        // The test PATH (tests/testenv.cpp) has no claude.
 
         Store store(dir.filePath("t.db"));
         QString error;
@@ -3187,7 +3199,6 @@ private slots:
         actions.guiTestEngine(QStringLiteral("command"));
         actions.guiTestEngine(QStringLiteral("claude")); // must not cancel the first
         QTRY_COMPARE_WITH_TIMEOUT(spy.size(), 2, 5000);
-        qputenv("PATH", oldPath);
         qputenv("OMAPLAN_CONFIG", "");
         QHash<QString, QList<QVariant>> byId;
         for (const QList<QVariant> &args : spy)
