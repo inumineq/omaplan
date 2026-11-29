@@ -84,6 +84,7 @@ Every command except `serve` and `mcp` takes `--json` (`ics` only with a path), 
 omaplan add "write blog post friday at 14:30, 30 min, project Blog"   # AI proposal (shown first)
 omaplan add "buy milk tomorrow" --yes --json                           # store directly
 omaplan new --title "Buy milk" --start tomorrow --project Errands
+omaplan new --title Newsletter --start thursday --repeat "every thursday until 2026-12-31"
 omaplan list --today --json                                            # today, plus open overdue tasks
 omaplan list --week --json                                             # this week (dates.week_start)
 omaplan list --from today --to "next friday" --json
@@ -101,6 +102,15 @@ omaplan snapshot              # write plan.json for the read-only edition now
 omaplan ics > plan.ics        # the plan as an iCalendar file (or omaplan ics <path>)
 omaplan serve                 # the read-only edition at http://127.0.0.1:8787/
 ```
+
+**Repeating tasks.** `new` and `edit` take `--repeat` in words, English or Danish (`"every thursday"`, `"daily"`,
+`"every 2 weeks on monday and friday"`, `"monthly until 2027-03-01"`, `"weekly 5 times"`; `"hver torsdag"`, `"hver
+anden uge"`), or as a rule (`FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130`); `--repeat ""` removes it. A repeating task is the
+series' current occurrence: `done` marks it done and creates the next one, and says which (`next` in `--json`); one
+`undo` takes both back. Completing late skips to the next occurrence that is not in the past. `show` and `list
+--json` give the rule as a typed object (`repeat`: `rule`, `frequency`, `interval`, `weekdays`, `until`, `count`,
+…). In the window, the task editor has a Repeat field, and the week, month and timeline show the later occurrences
+as muted ghosts. See SPEC.md and `docs/adr/0007-repeat-rules.md`.
 
 `list --today` and `list --week` show the tasks whose start or deadline falls in the period or that run across it
 (a task from Monday to Friday is on Wednesday too), plus every open overdue task, whose ids `--json` also lists under

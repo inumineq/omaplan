@@ -70,6 +70,7 @@ The views are different looks at the same data. No view has state of its own bey
 | duration | minutes | optional; an all-day task if empty and no time |
 | deadline | date or date+time | optional, separate from start |
 | guessed | list of field names | which fields the AI has guessed |
+| repeat | repeat rule | optional; the task is the series' current occurrence (below) |
 | source | id of the capture | traceability back to the raw text |
 | created, modified | timestamps | |
 
@@ -77,8 +78,34 @@ In JSON the guessed fields are `guessed` everywhere (AI proposals, `--json`, MCP
 before 0.2 is still read. The duration is `duration_min` in AI proposals and `plan.json`, and `duration_minutes`
 in `--json` and MCP answers, next to `start_has_time` and `deadline_has_time`.
 
-Recurrence ("every thursday in november") is expanded by the AI into single tasks in the first version. Real
-recurrence rules are the next version.
+### Repeating tasks
+
+A task may repeat: "newsletter every thursday in november" is one task with the rule "every Thursday until 30
+November", not four tasks. The task is the series' **current occurrence**. Completing it marks it done and creates
+the next occurrence as a new task with the same title, notes, project, priority, duration and rule, its start and
+deadline moved by the rule; one undo takes both back. Nothing is created past the rule's end (a last date or a number
+of times). See ADR 0007.
+
+- **Rules**: daily, weekly (on one or more weekdays), monthly (on a day; "the 31st" is the last day of a shorter
+  month) or yearly, every *n* of them, forever, until a date, or a number of times. Stored as a subset of RFC 5545's
+  RRULE (`FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130`); the CLI, MCP, the window and the AI's proposals also take words in
+  English and Danish ("every thursday", "every 2 weeks on monday and friday", "monthly until 2027-03-01", "weekly 5
+  times"; "hver torsdag", "hver anden uge", "dagligt", "månedligt indtil 1. marts", "hver dag 3 gange"). An empty
+  value removes the rule. A rule needs a start or a deadline. A rule outside the subset is refused at input with its
+  name; one a newer version stored is kept as it is and shown as "repeats (unsupported rule)".
+- **Completing late** gives the next occurrence that is not in the past; the ones missed while it was overdue are
+  skipped (and counted against a number of times), not created as a backlog.
+- **Moving** an occurrence (drag, `move`, the editor) moves only it: the series keeps its weekday or day of the
+  month. Writing the rule again takes the pattern from the task's date. **Undone** reopens only that occurrence;
+  its successor keeps the series. **Deleting** the task ends the series.
+- **Daylight saving**: an occurrence keeps its wall time; one whose time does not exist (the spring gap) is at the
+  first minute after it, and the series is back at its own time the day after.
+- **The window** shows the rule as a sentence in the editor and on rows, a ↻ on calendar chips and timeline bars,
+  and the later occurrences in view as muted ghosts in the week, month and timeline, at most eight per task.
+  Ghosts are read-only: Enter or a double-click opens the task. The planned hours count tasks, not ghosts.
+- **Reminders** need nothing of their own: the next occurrence is a new task with its own start.
+- **`plan.json`** carries the rule; the read-only page marks a repeating task; the calendar feed repeats the event
+  with an `RRULE` (docs/export.md).
 
 ## AI engines
 
@@ -132,12 +159,14 @@ and `--help` with examples. Dates accept ISO and expressions in English or Danis
 - `omaplan open` – GUI (default without arguments)
 - `omaplan add "<free text>" [--engine …] [--yes]` – AI proposal; without `--yes` the proposal is printed, with it
   it is stored
-- `omaplan new --title T [--start …] [--duration …] [--deadline …] [--project …] [--priority …]` – create directly,
-  without AI
+- `omaplan new --title T [--start …] [--duration …] [--deadline …] [--project …] [--priority …] [--repeat …]` –
+  create directly, without AI
 - `omaplan list [--today|--week|--from … --to …] [--project] [--status] [--json]`, `omaplan show <id>`; `--today`
   and `--week` list the tasks dated in the period or running across it plus every open overdue task, never an
   undated one
-- `omaplan edit <id> [fields]`, `omaplan move <id> <when>`, `omaplan done <id>`, `omaplan undone <id>`, `omaplan rm <id>`
+- `omaplan edit <id> [fields]`, `omaplan move <id> <when>`, `omaplan done <id>` (on a repeating task it also
+  creates and names the next occurrence), `omaplan undone <id>`, `omaplan rm <id>`; `show` and `list --json` give a
+  rule as a typed object (`repeat`: `rule`, `frequency`, `interval`, `weekdays`, `until`, `count`, …)
 - `omaplan projects`, `omaplan summary [--week|--month]` – short text/JSON summary to give an agent context
 - `omaplan undo` – undo the latest change, whether it came from the GUI or the CLI
 - `omaplan doctor` – read-only health checks (database, schema, WAL, undo history, tasks, config.toml, plan.json,
@@ -216,7 +245,7 @@ descriptions, code and documentation are always English. User input may be in an
 
 ## Outside the first version
 
-Replanning, real recurrence, import from calendars (.ics) and writing back from a calendar (the read-only feed
+Replanning, import from calendars (.ics) and writing back from a calendar (the read-only feed
 exists), Google Calendar, sync between machines,
 writing through the read-only edition.
 

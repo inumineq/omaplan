@@ -15,6 +15,13 @@ the approach can be agreed first.
    - the read-only page's "today" in the plan's time zone rather than the server's or the browser's;
    - the layout of the fields when comparing two engines (Alt+S).
 
+Done for the next release: **repeating tasks** – a task may carry one repeat rule (an RRULE subset, or words in English and
+Danish) and is its series' current occurrence: completing it creates the next one, in one undo step. The window has a
+Repeat field and draws later occurrences as ghosts, the AI proposes one task with a rule instead of many, and the
+calendar feed repeats the event. See `docs/adr/0007-repeat-rules.md`. Possible next steps: editing a single future
+occurrence before its time, positions in the month ("the second Tuesday", `BYDAY=2TU`), and later occurrences on the
+read-only page.
+
 Done in 0.3.1: **the timeline is a Gantt chart** – multi-day tasks span their days, a deadline is a diamond, and every
 title stays readable, in the app and on the read-only page.
 

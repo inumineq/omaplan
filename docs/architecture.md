@@ -22,9 +22,10 @@ step while the recipe is not yet in omarchy-pkgs (see ADR 0006). This document o
 | `actions_reminders.cpp` | `omaplan due [--notify]` and `omaplan reminders install\|uninstall\|status` as actions; sends, then records each reminder in the store |
 | `settings.{h,cpp}` | `config.toml` as the window sees it: watched (file and directory, debounced), exposed to QML (values, date convention, project colours), sets the process's `DateConvention`; opens the file in `$EDITOR` |
 | `task.{h,cpp}` | the value type `Task` and its validation; date/time as `QDate`/`QDateTime` in local time. Also `taskSpan`: the stretch of time a task covers in the timeline (start to start + duration, else to a later deadline, else the day or 30 minutes) and whether its deadline gets a mark after it |
+| `recurrence.{h,cpp}` | repeat rules (ADR 0007): `Recurrence`, the typed form of the stored RRULE subset, parsed once at the boundary (`fromRule`; an unreadable stored rule is an `UnsupportedRule`, kept verbatim); its sentence (`describe`) and its RFC 5545 form for the feed (`toCalendarRule`); and `occurrences()`, the one place that does repeat date arithmetic (month-end clamping, Feb 29, weeks from `WKST`, wall time across daylight saving). `actions_repeat.cpp` reads a rule in words through `datewords` |
 | `timeline.{h,cpp}` | `Timeline::layout`: where each timeline title goes (inside its bar when it fits, else after it, before it, after the deadline mark, else shortened) and which lane each task takes so nothing overlaps; used by `GanttView.qml` (through `GanttModel::pack`) and by `render.cpp`, and ported to `layoutTimeline` in `web/app.js` |
 | `store.{h,cpp}` | SQLite via Qt SQL (`QSQLITE`), schema version and migration, transactions; the only place that writes data |
-| `planmodel.{h,cpp}` | `QAbstractListModel` over the tasks with roles; filtering/grouping via proxy models per view. `GanttModel` keeps the tasks whose span or deadline mark falls in the timeline's `from`–`to` |
+| `planmodel.{h,cpp}` | `QAbstractListModel` over the tasks with roles; filtering/grouping via proxy models per view. `GanttModel` keeps the tasks whose span or deadline mark falls in the timeline's `from`–`to`. `PlanModel::ghosts` gives the later occurrences of the repeating tasks in a range (from `occurrences()`, at most eight per task), which the week, month and timeline draw as read-only ghosts |
 | `engine.{h,cpp}` | abstract `AiEngine` (asynchronous `propose(text, context)` → proposal or error), timeout and cancel |
 | `engine_vibe.cpp` | Mistral via `vibe --prompt-file <private temp file> --output json --max-turns 1 --system-prompt-file …`, tools disabled (the Pro quota; no key in the app) |
 | `engine_claude.cpp` | Claude via `claude -p --output-format json` with the prompt on stdin and no tools, MCP servers, settings files or slash commands |
@@ -55,7 +56,9 @@ are required. A missing tool (e.g. `vibe` not installed) is shown in the window 
   `config.toml` or `OMAPLAN_SNAPSHOT` moves it). Format: `docs/export.md`.
 - Raw inputs are stored (the table `captures`) with engine and model, so a proposal can be traced.
 - Undo through a change log in the database (the table `changes` with before/after and source gui/cli/mcp), so `undo`
-  works across processes.
+  works across processes. Changes made as one step share a `batch` and are undone together: approving a proposal,
+  and completing a repeating task (the done task and its next occurrence).
+- A task's repeat rule is `tasks.repeat_rule` (schema version 7), RRULE text, empty for none; see ADR 0007.
 - The reminders `omaplan due --notify` has sent (the table `notified`: task, kind, moment, schema version 6), kept
   outside the change log: sending one is no change to the plan, so it is not undone and does not rewrite plan.json.
   Old rows are pruned after two days. The systemd user timer that runs it (`omaplan reminders install`) lives in

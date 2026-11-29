@@ -202,7 +202,7 @@ Task Task::fromJson(const QJsonObject &json, bool *ok) {
         task.guesses.append(value.toString());
     task.captureId = json["capture_id"].toString();
     // The typed object, or (a patch) the rule text alone; history from
-    // before 0.4 has neither.
+    // before repeat rules has neither.
     const QJsonValue repeat = json["repeat"];
     task.repeat = repeatFromText(repeat.isObject() ? repeat.toObject().value("rule").toString() : repeat.toString());
     task.created = fromIso(json["created"].toString(), true);
