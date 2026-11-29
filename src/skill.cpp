@@ -67,8 +67,25 @@ static bool wasBundled(const QByteArray &text) {
         "827619b7f5fa1e2a439a9b91a0e68cae74f2b9c15549a71dc4b05b304b95c803",
         "335860ffa5fffc2650255053cd00003b1f15e76c75829241bdbecb0ecec3cdb5",
         "9a5d827c6aca394ddd680d522c2b9aa2a9f18f65faf129acc3207cd44ea9f9dd",
+        "96fd9c0a6b91c97cc540d568b451419a504c87abf53cdd9ee5c6f359d6c4dc3c",
     };
     return released.contains(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex());
+}
+
+QList<Copy> installedCopies(const QString &home)
+{
+    QList<Copy> copies;
+    const QByteArray bundled = markdown().toUtf8();
+    for (const QString &root : candidateRoots(home)) {
+        QFile file(skillFilePath(root));
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray text = file.readAll();
+        copies.append({file.fileName(), text == bundled ? Copy::State::Current
+                                        : wasBundled(text) ? Copy::State::Outdated
+                                                           : Copy::State::Customized});
+    }
+    return copies;
 }
 
 Result install(const QString &home, bool force)

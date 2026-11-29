@@ -78,8 +78,15 @@ QJsonObject McpServer::toolList() {
                                                                    "removes the key.")));
 
     QJsonArray tools;
-    tools << tool(QStringLiteral("list"), QStringLiteral("List tasks, optionally filtered by date range, project and status."),
-                  {{QStringLiteral("from"), prop(QStringLiteral("string"), QStringLiteral("From date (inclusive), e.g. \"today\"."))},
+    tools << tool(QStringLiteral("list"),
+                  QStringLiteral("List tasks, optionally filtered by period or date range, project and status. "
+                                 "period today or week (the week starts on dates.week_start): tasks whose start or "
+                                 "deadline is in the period or that run across it, plus every open overdue task "
+                                 "(their ids are in \"overdue\"). Tasks without start and deadline are left out of "
+                                 "every date filter. period cannot be combined with from/to."),
+                  {{QStringLiteral("period"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
+                                                          {QStringLiteral("enum"), QJsonArray{QStringLiteral("today"), QStringLiteral("week")}}}},
+                   {QStringLiteral("from"), prop(QStringLiteral("string"), QStringLiteral("From date (inclusive), e.g. \"today\"."))},
                    {QStringLiteral("to"), prop(QStringLiteral("string"), QStringLiteral("To date (inclusive), e.g. \"next friday\"."))},
                    {QStringLiteral("project"), prop(QStringLiteral("string"), QStringLiteral("Only this project."))},
                    {QStringLiteral("status"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
@@ -126,7 +133,7 @@ QJsonObject McpServer::toolList() {
           << tool(QStringLiteral("config_set"),
                   QStringLiteral("Change one setting in config.toml (comments and other keys stay). Only when the user asked "
                                  "for it. An empty value removes the key, so the default applies. Allowed: language, "
-                                 "dates.*, projects.*, engine.vibe.model, engine.claude.model, engine.local.model, "
+                                 "dates.*, projects.*, reminders.*, engine.vibe.model, engine.claude.model, engine.local.model, "
                                  "engine.timeout, engine.default and engine.compare. Not engine.command, "
                                  "engine.local.endpoint, engine.local.api or snapshot.path (what runs and where data "
                                  "goes): the user sets those with `omaplan config set` or the settings panel. The command "
@@ -135,6 +142,14 @@ QJsonObject McpServer::toolList() {
           << tool(QStringLiteral("engines"),
                   QStringLiteral("The AI engines: whether each tool is installed and the model or endpoint it uses. Runs no "
                                  "engine."),
+                  {}, {}, true)
+          << tool(QStringLiteral("doctor"),
+                  QStringLiteral("Read-only health checks: the database (integrity, schema, WAL, undo history, tasks), "
+                                 "config.toml, plan.json, the AI engine's tool, the agent skill and the reminders. "
+                                 "\"ok\" is false when a check found a problem; each check has a detail and a fix to tell "
+                                 "the user. The \"reminders\" check says whether Omaplan notifies at all: when it is "
+                                 "off, a task the user wants to be reminded of is only in the plan, and only the user "
+                                 "turns reminders on (omaplan reminders install). Changes nothing and runs no engine."),
                   {}, {}, true);
     return {{QStringLiteral("tools"), tools}};
 }
@@ -245,6 +260,10 @@ QJsonObject McpServer::callTool(const QString &name, const QJsonObject &given) {
                 return textResult(failure(key + QStringLiteral(": ") + error));
             (key == QLatin1String("from") ? filter.hasFrom : filter.hasTo) = true;
         }
+        const QString period = args.value(QStringLiteral("period")).toString();
+        filter.period = period == QLatin1String("today") ? ListFilter::Period::Today
+                        : period == QLatin1String("week") ? ListFilter::Period::Week
+                                                          : ListFilter::Period::None;
         filter.project = args.value(QStringLiteral("project")).toString();
         filter.status = args.value(QStringLiteral("status")).toString();
         return textResult(m_actions->list(filter));
@@ -293,6 +312,12 @@ QJsonObject McpServer::callTool(const QString &name, const QJsonObject &given) {
                                              args.value(QStringLiteral("value")).toString(), Actions::Caller::Agent));
     if (name == QLatin1String("engines"))
         return textResult(Actions::engines());
+    if (name == QLatin1String("doctor")) {
+        // A problem found is the report, not a failed call.
+        ActionResult report = m_actions->doctor();
+        report.ok = true;
+        return textResult(report);
+    }
     if (name == QLatin1String("propose") || name == QLatin1String("add")) {
         const QString text = args.value(QStringLiteral("text")).toString().trimmed();
         if (text.isEmpty())

@@ -28,6 +28,13 @@ struct ListFilter {
     QDate to;
     QString project;      // empty = all
     QString status;       // empty = all, "todo"/"done"
+    // Today or this week (from dates.week_start), instead of from/to: a task
+    // whose start or deadline falls in the period, or that runs across it,
+    // plus every open overdue task. Tasks without start and deadline are left
+    // out, as with from/to. Combined with from/to it is an error.
+    enum class Period { None, Today, Week };
+    Period period = Period::None;
+    QDate today;          // invalid = the current date (tests pin it)
 };
 
 // Every change to the plan goes through here — CLI, MCP and QML alike — so the
@@ -55,6 +62,22 @@ public:
     ActionResult show(const QString &id);
     ActionResult projects();
     ActionResult summary(bool week); // true = this week (from dates.week_start), false = this month
+    // Read-only checks of the database, config.toml, the snapshot, the AI
+    // engine's tool and the agent skill (actions_doctor.cpp). ok = no
+    // problem; the payload always holds every check, and `error` each
+    // problem with its fix. Opens its own read-only connection to the
+    // database, so the store need not be open.
+    ActionResult doctor();
+    // The open tasks whose reminder is due at `now` (invalid = the current
+    // time; actions_reminders.cpp). With notify, each one not yet sent goes
+    // to the desktop and is recorded, so the next run is silent; ok is false
+    // when a send failed, which the next run tries again.
+    ActionResult due(bool notify, const QDateTime &now = {});
+    // The systemd user timer that runs `due --notify` every minute: install
+    // is only ever the user's explicit act (no MCP tool runs it).
+    ActionResult remindersInstall();
+    ActionResult remindersUninstall();
+    static ActionResult remindersStatus();
 
     // Pure date parsing, no I/O: ISO dates and datetimes plus Danish/English
     // expressions ("i morgen", "fredag 12", "tomorrow", "next monday", with an

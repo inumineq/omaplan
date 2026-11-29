@@ -657,15 +657,27 @@ ActionResult Actions::list(const ListFilter &filter) {
     Task::statusFromString(filter.status, &statusOk);
     if (!statusOk)
         return {false, QCoreApplication::translate("Actions", "status must be todo or done"), {}, {}};
+    const bool inPeriod = filter.period != ListFilter::Period::None;
+    if (inPeriod && (filter.hasFrom || filter.hasTo))
+        return {false, tr("today or week cannot be combined with a from or to date"), {}, {}};
     if (filter.hasFrom && filter.hasTo && filter.from > filter.to)
         return {false, tr("The from date %1 is after the to date %2").arg(filter.from.toString(Qt::ISODate),
                                                                        filter.to.toString(Qt::ISODate)), {}, {}};
+    const QDate today = filter.today.isValid() ? filter.today : QDateTime::currentDateTime().date();
+    QDate from = filter.from, to = filter.to;
+    if (filter.period == ListFilter::Period::Today) {
+        from = to = today;
+    } else if (filter.period == ListFilter::Period::Week) {
+        from = DateConvention::active().weekStartOf(today); // Monday, or Sunday (dates.week_start)
+        to = from.addDays(6);
+    }
     QString error;
     const QList<Task> all = m_store->tasks(&error);
     if (!error.isEmpty())
         return {false, error, {}, {}};
 
     QJsonArray array;
+    QJsonArray overdueIds;
     QStringList lines;
     for (const Task &task : all) {
         if (!filter.project.isEmpty() && task.project != filter.project)
@@ -674,19 +686,39 @@ ActionResult Actions::list(const ListFilter &filter) {
             continue;
         // A date filter leaves out tasks without start and deadline; their
         // effective date (the day they were created) is no plan date.
-        if ((filter.hasFrom || filter.hasTo) && !task.start.isValid() && !task.deadline.isValid())
+        if ((filter.hasFrom || filter.hasTo || inPeriod) && !task.start.isValid() && !task.deadline.isValid())
             continue;
-        const QDate date = effectiveDate(task);
-        if (filter.hasFrom && date < filter.from)
-            continue;
-        if (filter.hasTo && date > filter.to)
-            continue;
+        const bool overdue = isOverdue(task, today);
+        if (inPeriod) {
+            // "What do I have today" needs what is still open from before,
+            // and a task from Monday to Friday is on Wednesday too.
+            const QDate first = task.start.isValid() ? task.start.date() : task.deadline.date();
+            const QDate last = task.deadline.isValid() ? std::max(first, task.deadline.date()) : first;
+            if (!overdue && (last < from || first > to))
+                continue;
+        } else {
+            const QDate date = effectiveDate(task);
+            if (filter.hasFrom && date < from)
+                continue;
+            if (filter.hasTo && date > to)
+                continue;
+        }
         array.append(task.toJson());
-        lines << QStringLiteral("%1  %2  %3  %4")
-                     .arg(task.id, startText(task), Task::statusToString(task.status), task.title);
+        QString line = QStringLiteral("%1  %2  %3  %4")
+                           .arg(task.id, startText(task), Task::statusToString(task.status), task.title);
+        if (inPeriod && overdue) {
+            overdueIds.append(task.id);
+            line += QStringLiteral("  ") + tr("(overdue)");
+        }
+        lines << line;
     }
     QJsonObject payload;
     payload["tasks"] = array;
+    if (inPeriod) {
+        payload["from"] = from.toString(Qt::ISODate);
+        payload["to"] = to.toString(Qt::ISODate);
+        payload["overdue"] = overdueIds;
+    }
     return {true, {}, lines.join(QLatin1Char('\n')), payload};
 }
 

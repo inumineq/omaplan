@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QString>
 #include <QVariantList>
@@ -33,9 +34,14 @@ public:
     QString path() const { return m_path; }
 
     bool open(QString *error = nullptr);
+    // For `omaplan doctor`: opens an existing database read-only, without
+    // creating it, migrating it or switching its journal mode.
+    bool openReadOnly(QString *error = nullptr);
     void close();
     bool isOpen() const { return m_db.isOpen(); }
     int schemaVersion() const;
+    // The schema version this build writes and migrates to.
+    static int currentSchemaVersion();
     // PRAGMA data_version: the value changes only when ANOTHER connection
     // commits — own writes leave it alone. That is exactly what the GUI's
     // live polling needs to detect changes from CLI/agent processes.
@@ -88,6 +94,13 @@ public:
     QString addCapture(const QString &rawText, const QString &annotatedText, const QString &engine,
                        const QString &model, const QString &response, QString *error = nullptr);
     QList<Capture> captures(QString *error = nullptr) const;
+
+    // The reminders `omaplan due --notify` has sent, as reminderKey()s.
+    // A reminder is a task, a kind (start, day, deadline) and the moment it
+    // is for, so moving the task makes a new one. Store is their one owner.
+    QSet<QString> notifiedReminders(QString *error = nullptr) const;
+    bool markNotified(const QString &taskId, const QString &kind, const QString &moment, QString *error = nullptr);
+    static QString reminderKey(const QString &taskId, const QString &kind, const QString &moment);
 
     struct Change {
         qlonglong id = 0;

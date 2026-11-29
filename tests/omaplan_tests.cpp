@@ -30,6 +30,7 @@
 #include "mcp.h"
 #include "planmodel.h"
 #include "proposal.h"
+#include "reminders.h"
 #include "render.h"
 #include "server.h"
 #include "snapshot.h"
@@ -123,6 +124,16 @@ static QJsonObject readJsonFile(const QString &path) {
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+// Writes `bytes` to `path` (making its folder) with the given mode.
+static void writeFile(const QString &path, const QByteArray &bytes, int mode) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(f.write(bytes), bytes.size());
+    f.close();
+    QVERIFY(::chmod(QFile::encodeName(path).constData(), mode_t(mode)) == 0);
 }
 
 static QString repoFile(const QString &relative) {
@@ -1162,7 +1173,7 @@ private slots:
             Store store(path);
             QString error;
             QVERIFY2(store.open(&error), qPrintable(error));
-            QCOMPARE(store.schemaVersion(), 5);
+            QCOMPARE(store.schemaVersion(), 6);
             // The three tables exist.
             QSqlQuery query(store.database());
             QVERIFY(query.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"));
@@ -1172,6 +1183,7 @@ private slots:
             QVERIFY(names.contains("tasks"));
             QVERIFY(names.contains("captures"));
             QVERIFY(names.contains("changes"));
+            QVERIFY(names.contains("notified"));
 
             Task task;
             task.title = QStringLiteral("Overlev migration");
@@ -1182,7 +1194,7 @@ private slots:
             Store store(path);
             QString error;
             QVERIFY(store.open(&error));
-            QCOMPARE(store.schemaVersion(), 5);
+            QCOMPARE(store.schemaVersion(), 6);
             QCOMPARE(store.tasks(&error).size(), 1);
         }
     }
@@ -1227,7 +1239,7 @@ private slots:
         Store store(path);
         QString error;
         QVERIFY2(store.open(&error), qPrintable(error));
-        QCOMPARE(store.schemaVersion(), 5);
+        QCOMPARE(store.schemaVersion(), 6);
         QSqlQuery q(store.database());
         QVERIFY(q.exec(QStringLiteral("PRAGMA table_info(changes)")));
         QStringList columns;
@@ -1248,7 +1260,7 @@ private slots:
     void migrationRepairsAVersionBehindItsColumns_data()
     {
         QTest::addColumn<int>("version");
-        for (int version = 0; version < 5; ++version)
+        for (int version = 0; version < 6; ++version)
             QTest::newRow(qPrintable(QStringLiteral("v%1").arg(version))) << version;
     }
 
@@ -1271,7 +1283,7 @@ private slots:
         Store store(path);
         QString error;
         QVERIFY2(store.open(&error), qPrintable(error));
-        QCOMPARE(store.schemaVersion(), 5);
+        QCOMPARE(store.schemaVersion(), 6);
         Task task;
         QVERIFY(store.task(id, &task));
         QCOMPARE(task.title, QStringLiteral("Blog"));
@@ -1345,7 +1357,7 @@ private slots:
             QCOMPARE(QJsonDocument::fromJson(listed.toUtf8()).object()[QStringLiteral("tasks")].toArray().size(), 12);
             Store store(db);
             QVERIFY(store.open());
-            QCOMPARE(store.schemaVersion(), 5);
+            QCOMPARE(store.schemaVersion(), 6);
         }
     }
 
@@ -1620,6 +1632,134 @@ private slots:
         QCOMPARE(week["todo"].toInt(), 1);
         const auto month = actions.summary(false).payload["summary"].toObject();
         QVERIFY(month["tasks"].toInt() >= 1);
+    }
+
+    // list --today/--week: the period's tasks, the tasks that run across it
+    // and every open overdue task, never an undated one. The week follows
+    // dates.week_start: on a Sunday with weeks from Sunday it is the week
+    // that starts today (where the old `--from monday --to sunday` failed).
+    void listTodayAndWeek()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("p.db")));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        const QDate sunday(2026, 11, 29);
+        const auto make = [&](const QString &title, const QDate &start, const QDate &deadline = {}, bool done = false) {
+            Task t;
+            t.title = title;
+            if (start.isValid())
+                t.start = QDateTime(start, QTime(0, 0));
+            if (deadline.isValid())
+                t.deadline = QDateTime(deadline, QTime(0, 0));
+            t.status = done ? Task::Status::Done : Task::Status::Todo;
+            return actions.create(t, QStringLiteral("cli")).payload["task"].toObject()["id"].toString();
+        };
+        const QString today = make(QStringLiteral("Blog"), sunday);
+        const QString overdue = make(QStringLiteral("Invoice Client A"), sunday.addDays(-9));
+        make(QStringLiteral("Old and done"), sunday.addDays(-9), {}, true);
+        const QString across = make(QStringLiteral("Write series"), sunday.addDays(-4), sunday.addDays(3));
+        const QString deadlineOnly = make(QStringLiteral("Send draft"), {}, sunday);
+        const QString tuesday = make(QStringLiteral("Podcast"), sunday.addDays(2));
+        const QString monday = make(QStringLiteral("Newsletter"), sunday.addDays(-6));
+        make(QStringLiteral("Someday"), {});
+        const auto ids = [](const QJsonArray &array) {
+            QStringList out;
+            for (const QJsonValue &v : array)
+                out << (v.isString() ? v.toString() : v.toObject()["id"].toString());
+            out.sort();
+            return out;
+        };
+        const auto sorted = [](QStringList l) { l.sort(); return l; };
+
+        ListFilter filter;
+        filter.today = sunday;
+        filter.period = ListFilter::Period::Today;
+        ActionResult r = actions.list(filter);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        // The Monday task is still open, so it is overdue too.
+        QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, monday}));
+        QCOMPARE(ids(r.payload["overdue"].toArray()), sorted({overdue, monday}));
+        QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-29"));
+        QVERIFY(r.text.contains(QStringLiteral("(overdue)")));
+
+        DateConvention sundayFirst;
+        sundayFirst.weekStart = 7;
+        {
+            ConventionGuard guard(sundayFirst);
+            filter.period = ListFilter::Period::Week;
+            r = actions.list(filter);
+            QVERIFY2(r.ok, qPrintable(r.error));
+            QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-29"));
+            QCOMPARE(r.payload["to"].toString(), QStringLiteral("2026-12-05"));
+            QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, tuesday, monday}));
+        }
+        DateConvention mondayFirst;
+        mondayFirst.weekStart = 1;
+        ConventionGuard guard(mondayFirst);
+        r = actions.list(filter);
+        QCOMPARE(r.payload["from"].toString(), QStringLiteral("2026-11-23"));
+        QCOMPARE(ids(r.payload["tasks"].toArray()), sorted({today, overdue, across, deadlineOnly, monday}));
+
+        // A period and a date range together are an error, not a guess.
+        filter.hasFrom = true;
+        filter.from = sunday;
+        QVERIFY(!actions.list(filter).ok);
+    }
+
+    // The same rule on the command line and over MCP, with the real date.
+    void cliAndMcpListTodayAgree()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("t.db")));
+        QVERIFY(store.open());
+        QString out, err;
+        int code = -1;
+        const QDate now = QDate::currentDate();
+        const auto make = [&](const QStringList &extra) {
+            return cliJson(store, QStringList{QStringLiteral("new"), QStringLiteral("--json")} + extra, &err, &code)
+                ["task"].toObject()["id"].toString();
+        };
+        const QString today = make({QStringLiteral("--title"), QStringLiteral("Blog"), QStringLiteral("--start"), QStringLiteral("today")});
+        const QString late = make({QStringLiteral("--title"), QStringLiteral("Invoice"), QStringLiteral("--deadline"),
+                                   now.addDays(-2).toString(Qt::ISODate)});
+        make({QStringLiteral("--title"), QStringLiteral("Someday")});
+        make({QStringLiteral("--title"), QStringLiteral("Later"), QStringLiteral("--start"), now.addDays(30).toString(Qt::ISODate)});
+
+        const QJsonObject listed = cliJson(store, {QStringLiteral("list"), QStringLiteral("--today"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 0);
+        QStringList got;
+        for (const QJsonValue &v : listed["tasks"].toArray())
+            got << v.toObject()["id"].toString();
+        got.sort();
+        QStringList want{today, late};
+        want.sort();
+        QCOMPARE(got, want);
+        QCOMPARE(listed["overdue"].toArray(), QJsonArray{late});
+
+        Actions actions(&store);
+        McpServer mcp(&actions);
+        const QJsonObject viaMcp = mcp.handle(call(1, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("today")}}))
+                                       .toObject()["result"].toObject()["structuredContent"].toObject();
+        QCOMPARE(viaMcp, listed);
+        const QJsonObject week = cliJson(store, {QStringLiteral("list"), QStringLiteral("--week"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 0);
+        QCOMPARE(mcp.handle(call(2, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("week")}}))
+                     .toObject()["result"].toObject()["structuredContent"].toObject(), week);
+
+        // Mutually exclusive, with a clear error on both.
+        err.clear();
+        QCOMPARE(cli(store, {QStringLiteral("list"), QStringLiteral("--today"), QStringLiteral("--week")}, &out, &err), 1);
+        QVERIFY2(err.contains(QStringLiteral("--today")), qPrintable(err));
+        err.clear();
+        QCOMPARE(cli(store, {QStringLiteral("list"), QStringLiteral("--week"), QStringLiteral("--from"), QStringLiteral("today")}, &out, &err), 1);
+        QVERIFY2(err.contains(QStringLiteral("from")), qPrintable(err));
+        const QJsonObject refused = mcp.handle(call(3, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("today")},
+                                                                                 {QStringLiteral("to"), QStringLiteral("friday")}}))
+                                        .toObject()["result"].toObject();
+        QVERIFY(refused["isError"].toBool());
+        QVERIFY(mcp.handle(call(4, QStringLiteral("list"), {{QStringLiteral("period"), QStringLiteral("month")}}))
+                    .toObject()["result"].toObject()["isError"].toBool());
     }
 
     void dateParsing()
@@ -2661,6 +2801,423 @@ private slots:
         QVERIFY2(!refused.error.isEmpty(), "no error text");
         QVERIFY(store.task(id, &restored, &error));
         QCOMPARE(restored.title, QStringLiteral("Old title"));
+    }
+
+    // `omaplan doctor` on a healthy setup: exit 0, every check ok (reminders
+    // are off, so the notifier is skipped).
+    void doctorPassesAHealthySetup()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("plan.db"));
+        writeFile(dir.filePath(QStringLiteral("config.toml")), "[engine]\ndefault = \"command\"\ncommand = \"cat\"\n", 0600);
+        int code = -1;
+        runOmaplan(db, {QStringLiteral("new"), QStringLiteral("--title"), QStringLiteral("Blog"), QStringLiteral("--start"),
+                        QStringLiteral("today")}, &code);
+        QCOMPARE(code, 0);
+        QString err;
+        const QJsonObject report = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                      &code, &err).toUtf8()).object();
+        QVERIFY2(code == 0, qPrintable(err));
+        QVERIFY(err.isEmpty());
+        QVERIFY(report["ok"].toBool());
+        QStringList names;
+        for (const QJsonValue &row : report["checks"].toArray()) {
+            const QJsonObject check = row.toObject();
+            names << check["name"].toString();
+            // The notifier is only checked once reminders are on.
+            QVERIFY2(check["status"].toString() == QLatin1String(names.last() == QLatin1String("notifier") ? "skipped" : "ok"),
+                     qPrintable(check["name"].toString() + QStringLiteral(": ") + check["detail"].toString()));
+            QVERIFY(!check["fix"].toString().isEmpty());
+        }
+        QCOMPARE(names, (QStringList{"database", "schema", "journal", "history", "tasks", "config.reads", "config.keys",
+                                     "config.private", "snapshot.writable", "snapshot.fresh", "engine", "skill",
+                                     "reminders", "notifier"}));
+        // The text form is the same table, one row per check.
+        const QString text = runOmaplan(db, {QStringLiteral("doctor")}, &code, &err);
+        QCOMPARE(code, 0);
+        QCOMPARE(text.trimmed().split(QLatin1Char('\n')).size(), names.size());
+    }
+
+    // Each problem is found, named on stderr with its fix, and exits 1;
+    // doctor itself changes nothing, and undo still works past a task that
+    // breaks today's rules.
+    void doctorFindsProblemsAndChangesNothing()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("plan.db"));
+        const QString config = dir.filePath(QStringLiteral("config.toml"));
+        int code = -1;
+        QString err;
+
+        // No database: reported, and not created.
+        runOmaplan(db, {QStringLiteral("doctor")}, &code, &err);
+        QVERIFY(!QFileInfo::exists(db));
+
+        const QString id = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("new"), QStringLiteral("--title"),
+                                                                   QStringLiteral("Blog"), QStringLiteral("--json")}).toUtf8())
+                               .object()["task"].toObject()["id"].toString();
+        {
+            Store store(db);
+            QVERIFY(store.open());
+            QSqlQuery q(store.database());
+            QVERIFY(q.exec(QStringLiteral("UPDATE tasks SET priority = 7")));
+            QVERIFY(q.exec(QStringLiteral("INSERT INTO changes (at, source, kind, task_id, before_json, after_json) "
+                                          "VALUES ('2026-11-01T10:00:00', 'cli', 'update', 'x', '{', '{')")));
+        }
+        QFile::remove(dir.filePath(QStringLiteral("plan.json")));
+        writeFile(config, "[engine]\ndefault = \"vibe\"\ncolour = \"blue\"\nthis is not toml\n", 0644);
+        const QString skill = dir.filePath(QStringLiteral(".claude/skills/omaplan/SKILL.md"));
+        QFile previous(QStringLiteral(OMAPLAN_SRC "/../tests/fixtures/skill-main.md"));
+        QVERIFY(previous.open(QIODevice::ReadOnly));
+        writeFile(skill, previous.readAll(), 0600);
+
+        const auto bytes = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray dbBefore = bytes(db), configBefore = bytes(config);
+        const QJsonObject report = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                      &code, &err).toUtf8()).object();
+        QCOMPARE(code, 1);
+        QVERIFY(!report["ok"].toBool());
+        QHash<QString, QJsonObject> checks;
+        for (const QJsonValue &row : report["checks"].toArray())
+            checks.insert(row.toObject()["name"].toString(), row.toObject());
+        for (const char *name : {"history", "tasks", "config.reads", "config.private", "snapshot.fresh", "engine", "skill"}) {
+            QVERIFY2(checks[name]["status"] == QStringLiteral("problem"), name);
+            QVERIFY2(err.contains(QLatin1String(name) + QStringLiteral(": ")), qPrintable(err));
+        }
+        QVERIFY(checks["tasks"]["detail"].toString().contains(id));
+        QVERIFY(checks["config.reads"]["detail"].toString().contains(QStringLiteral("4: this is not toml")));
+        QVERIFY(err.contains(QStringLiteral("Fix: ")));
+        QCOMPARE(bytes(db), dbBefore);
+        QCOMPARE(bytes(config), configBefore);
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("plan.json"))));
+
+        // With the unreadable line gone, the unknown key is the problem.
+        writeFile(config, "[engine]\ndefault = \"vibe\"\ncolour = \"blue\"\n", 0600);
+        const QJsonObject keys = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                    &code, &err).toUtf8()).object();
+        for (const QJsonValue &row : keys["checks"].toArray())
+            if (row.toObject()["name"] == QStringLiteral("config.keys"))
+                QVERIFY(row.toObject()["detail"].toString().contains(QStringLiteral("engine.colour")));
+
+        // The task that breaks today's rules does not stop undo.
+        runOmaplan(db, {QStringLiteral("edit"), id, QStringLiteral("--title"), QStringLiteral("Blog post")}, &code);
+        QCOMPARE(code, 0);
+        runOmaplan(db, {QStringLiteral("undo")}, &code);
+        QCOMPARE(code, 0);
+
+        // A database from a newer build: named, never migrated.
+        {
+            Store store(db);
+            QVERIFY(store.open());
+            QVERIFY(QSqlQuery(store.database()).exec(QStringLiteral("PRAGMA user_version = 99")));
+        }
+        const QJsonObject newer = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                     &code, &err).toUtf8()).object();
+        QCOMPARE(code, 1);
+        for (const QJsonValue &row : newer["checks"].toArray()) {
+            const QJsonObject check = row.toObject();
+            if (check["name"] == QStringLiteral("schema")) {
+                QCOMPARE(check["status"].toString(), QStringLiteral("problem"));
+                QVERIFY(check["detail"].toString().contains(QStringLiteral("99")));
+            }
+            if (check["name"] == QStringLiteral("history"))
+                QCOMPARE(check["status"].toString(), QStringLiteral("skipped"));
+        }
+        QSqlDatabase raw = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("doctor-check"));
+        raw.setDatabaseName(db);
+        QVERIFY(raw.open());
+        QSqlQuery version(raw);
+        QVERIFY(version.exec(QStringLiteral("PRAGMA user_version")) && version.next());
+        QCOMPARE(version.value(0).toInt(), 99);
+        version = QSqlQuery();
+        raw.close();
+        raw = QSqlDatabase();
+        QSqlDatabase::removeDatabase(QStringLiteral("doctor-check"));
+    }
+
+    // MCP's doctor is the CLI's report; a problem is the answer, not an error.
+    void mcpDoctorMatchesTheCli()
+    {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("m.db")));
+        QVERIFY(store.open());
+        QString err;
+        int code = -1;
+        const QJsonObject cliReport = cliJson(store, {QStringLiteral("doctor"), QStringLiteral("--json")}, &err, &code);
+        QCOMPARE(code, 1); // no AI engine on the test PATH
+        QVERIFY(err.contains(QStringLiteral("engine: ")));
+        Actions actions(&store);
+        McpServer mcp(&actions);
+        const QJsonObject result = mcp.handle(call(1, QStringLiteral("doctor"))).toObject()["result"].toObject();
+        QVERIFY(!result["isError"].toBool());
+        QCOMPARE(result["structuredContent"].toObject(), cliReport);
+    }
+
+    // Which reminders are due, with a fixed now: a start with a time from
+    // lead minutes before it to an hour after; a dated task without a time
+    // and a deadline today from the morning hour; never a done task. A
+    // reminder is task + kind + moment, so moving the start re-arms it.
+    void reminderDueRule()
+    {
+        const QDateTime now(QDate(2026, 11, 30), QTime(9, 0));
+        const auto task = [](const QString &id, const QDateTime &start, bool hasTime, const QDateTime &deadline = {},
+                             bool deadlineHasTime = false) {
+            Task t;
+            t.id = id;
+            t.title = id;
+            t.start = start;
+            t.startHasTime = hasTime;
+            t.deadline = deadline;
+            t.deadlineHasTime = deadlineHasTime;
+            return t;
+        };
+        const QDate day = now.date();
+        Task done = task(QStringLiteral("done"), now, true);
+        done.status = Task::Status::Done;
+        const QList<Task> tasks = {
+            task(QStringLiteral("soon"), now.addSecs(5 * 60), true),            // 09:05
+            task(QStringLiteral("started"), now.addSecs(-30 * 60), true),       // 08:30
+            task(QStringLiteral("over"), now.addSecs(-61 * 60), true),          // 07:59
+            done,
+            task(QStringLiteral("today"), QDateTime(day, QTime(0, 0)), false),
+            task(QStringLiteral("tomorrow"), QDateTime(day.addDays(1), QTime(0, 0)), false),
+            task(QStringLiteral("deadline"), {}, false, QDateTime(day, QTime(0, 0)), false),
+            task(QStringLiteral("early"), {}, false, QDateTime(day, QTime(7, 0)), true),
+        };
+        const auto keys = [](const QList<Reminders::Due> &due) {
+            QStringList out;
+            for (const Reminders::Due &d : due)
+                out << d.task.id + QLatin1Char('/') + d.kind;
+            return out;
+        };
+        QCOMPARE(keys(Reminders::due(tasks, now, 0, 8, {})),
+                 (QStringList{"started/start", "today/day", "deadline/deadline", "early/deadline"}));
+        QCOMPARE(keys(Reminders::due(tasks, now, 10, 8, {})),
+                 (QStringList{"soon/start", "started/start", "today/day", "deadline/deadline", "early/deadline"}));
+        // Before the morning hour only the early deadline (by its own time)
+        // and the starts; with the morning off, none of the day's ones.
+        QCOMPARE(keys(Reminders::due(tasks, now, 0, 10, {})), (QStringList{"started/start", "early/deadline"}));
+        QCOMPARE(keys(Reminders::due(tasks, now, 0, -1, {})), (QStringList{"started/start"}));
+
+        const QSet<QString> sent{Store::reminderKey(QStringLiteral("started"), QStringLiteral("start"), QStringLiteral("2026-11-30T08:30"))};
+        QVERIFY(Reminders::due(tasks, now, 0, -1, sent).first().notified);
+        QList<Task> moved = tasks;
+        moved[1].start = now.addSecs(-20 * 60);
+        QVERIFY(!Reminders::due(moved, now, 0, -1, sent).first().notified);
+
+        // The body is the time and the project, with markup escaped.
+        Reminders::Due item{tasks[1], QStringLiteral("start"), {}, now, false};
+        item.task.project = QStringLiteral("<b>Client A</b> & co");
+        ConventionGuard guard(DateConvention{});
+        QCOMPARE(Reminders::body(item), QStringLiteral("Starts at 08:30 · &lt;b&gt;Client A&lt;/b&gt; &amp; co"));
+    }
+
+    // A fake tool in `dir` that appends its arguments, one per line and an
+    // "--end--" line, to <dir>/<name>.log; `extra` is more shell after that.
+    static QString fakeTool(const QString &dir, const QString &name, const QByteArray &extra = "exit 0\n")
+    {
+        const QString log = QDir(dir).filePath(name + QStringLiteral(".log"));
+        QFile f(QDir(dir).filePath(name));
+        if (!f.open(QIODevice::WriteOnly))
+            return {};
+        f.write("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '" + log.toUtf8() + "'; done\n"
+                "printf -- '--end--\\n' >> '" + log.toUtf8() + "'\n" + extra);
+        f.close();
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        return log;
+    }
+
+    static QList<QStringList> toolCalls(const QString &log)
+    {
+        QFile f(log);
+        QList<QStringList> calls{{}};
+        if (!f.open(QIODevice::ReadOnly))
+            return {};
+        for (const QString &line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (line == QLatin1String("--end--"))
+                calls.append(QStringList());
+            else
+                calls.last() << line;
+        }
+        calls.removeLast();
+        return calls;
+    }
+
+    // due --notify sends each due reminder once, as argv to the notifier
+    // (never a shell), records it after sending, and stays silent on the
+    // next run; a failed send is tried again, a new start time re-arms the
+    // reminder and done disarms it.
+    void dueNotifyIsIdempotentAndRearms()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("r.db"));
+        const QString tools = dir.filePath(QStringLiteral("tools"));
+        QDir().mkpath(tools);
+        // Fails while the file "down" exists.
+        const QString log = fakeTool(tools, QStringLiteral("busctl"),
+                                     "[ -e '" + dir.filePath(QStringLiteral("down")).toUtf8() + "' ] && exit 1\nexit 0\n");
+        const QHash<QString, QString> env{{QStringLiteral("PATH"), tools + QLatin1Char(':') + qEnvironmentVariable("PATH")}};
+        const QString title = QStringLiteral("-u critical $(touch %1) <a href=\"https://example.com\">Call</a>")
+                                  .arg(dir.filePath(QStringLiteral("pwned")));
+        const QTime start = QTime::currentTime().addSecs(-60);
+        if (start > QTime::currentTime())
+            QSKIP("just after midnight: no start time today has come yet");
+        int code = -1;
+        QString err;
+        const QString created = runOmaplan(db, {QStringLiteral("new"), QStringLiteral("--json"), QStringLiteral("--title"), title,
+                                                QStringLiteral("--project"), QStringLiteral("<i>Client A</i>"), QStringLiteral("--start"),
+                                                start.toString(QStringLiteral("HH:mm"))}, &code, &err, env);
+        QVERIFY2(code == 0, qPrintable(err));
+        const QString id = QJsonDocument::fromJson(created.toUtf8()).object()["task"].toObject()["id"].toString();
+        const auto notify = [&] {
+            return QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("due"), QStringLiteral("--notify"), QStringLiteral("--json")},
+                                                      &code, &err, env).toUtf8()).object();
+        };
+
+        // The notifier fails: exit 1, nothing recorded.
+        writeFile(dir.filePath(QStringLiteral("down")), "", 0600);
+        QCOMPARE(notify()["sent"].toArray().size(), 0);
+        QCOMPARE(code, 1);
+        QVERIFY2(err.contains(QStringLiteral("notifier")), qPrintable(err));
+        QFile::remove(dir.filePath(QStringLiteral("down")));
+
+        QJsonObject run = notify();
+        QVERIFY2(code == 0, qPrintable(err));
+        QCOMPARE(run["sent"].toArray(), QJsonArray{id});
+        QList<QStringList> calls = toolCalls(log);
+        QCOMPARE(calls.size(), 2);
+        const QString clock = start.toString(QStringLiteral("HH:mm"));
+        QCOMPARE(calls.last(), (QStringList{"--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                                            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Omaplan", "0", "omaplan",
+                                            title, QStringLiteral("Starts at %1 · &lt;i&gt;Client A&lt;/i&gt;").arg(clock),
+                                            "0", "1", "urgency", "y", "1", "-1"}));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("pwned"))));
+
+        // Silent the second time; still listed as due, and as notified.
+        run = notify();
+        QCOMPARE(code, 0);
+        QCOMPARE(run["sent"].toArray().size(), 0);
+        QVERIFY(run["due"].toArray().first().toObject()["notified"].toBool());
+        QCOMPARE(toolCalls(log).size(), 2);
+
+        // A new start time is a new reminder; done ends it.
+        runOmaplan(db, {QStringLiteral("edit"), id, QStringLiteral("--start"), QTime::currentTime().toString(QStringLiteral("HH:mm"))},
+                   &code, &err, env);
+        QCOMPARE(code, 0);
+        QCOMPARE(notify()["sent"].toArray(), QJsonArray{id});
+        QCOMPARE(toolCalls(log).size(), 3);
+        runOmaplan(db, {QStringLiteral("done"), id}, &code, &err, env);
+        run = notify();
+        QCOMPARE(run["due"].toArray().size(), 0);
+        QCOMPARE(toolCalls(log).size(), 3);
+        // Sending is no change to the plan: undo reverts the done, not a reminder.
+        runOmaplan(db, {QStringLiteral("undo")}, &code, &err, env);
+        QCOMPARE(code, 0);
+        QVERIFY(runOmaplan(db, {QStringLiteral("show"), id, QStringLiteral("--json")}, &code, &err, env).contains(QStringLiteral("\"todo\"")));
+    }
+
+    // reminders install writes exactly these two units for the running
+    // binary and enables the timer; status and doctor see it; uninstall
+    // disables it and removes what install wrote, and nothing else.
+    void remindersInstallUninstallRoundTrip()
+    {
+        QTemporaryDir dir;
+        const QString db = dir.filePath(QStringLiteral("plan.db"));
+        const QString tools = dir.filePath(QStringLiteral("tools"));
+        const QString config = dir.filePath(QStringLiteral("xdg"));
+        QDir().mkpath(tools);
+        QHash<QString, QString> env{{QStringLiteral("PATH"), tools + QLatin1Char(':') + qEnvironmentVariable("PATH")},
+                                    {QStringLiteral("XDG_CONFIG_HOME"), config}};
+        int code = -1;
+        QString err;
+        const QString units = config + QStringLiteral("/systemd/user");
+
+        // Without systemctl nothing is written.
+        runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("install")}, &code, &err, env);
+        QCOMPARE(code, 1);
+        QVERIFY(!QFileInfo::exists(units));
+
+        const QString log = fakeTool(tools, QStringLiteral("systemctl"),
+                                     "case \"$2\" in is-enabled) echo enabled;; is-active) echo active;; esac\nexit 0\n");
+        fakeTool(tools, QStringLiteral("busctl"));
+        runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("install")}, &code, &err, env);
+        QVERIFY2(code == 0, qPrintable(err));
+        const QString binary = QFileInfo(QCoreApplication::applicationDirPath() + QStringLiteral("/../omaplan")).canonicalFilePath();
+        const auto read = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        const QString marker = QStringLiteral("# Written by `omaplan reminders install`; `omaplan reminders uninstall` removes it.\n");
+        QCOMPARE(read(units + QStringLiteral("/omaplan-reminders.service")),
+                 marker + QStringLiteral("[Unit]\nDescription=Omaplan reminders: notify when a task is due\n\n[Service]\n"
+                                         "Type=oneshot\nExecStart=%1 --db %2 due --notify\n").arg(binary, db));
+        QCOMPARE(read(units + QStringLiteral("/omaplan-reminders.timer")),
+                 marker + QStringLiteral("[Unit]\nDescription=Run Omaplan reminders every minute\n\n[Timer]\n"
+                                         "OnCalendar=minutely\nAccuracySec=10s\nPersistent=true\n\n[Install]\n"
+                                         "WantedBy=timers.target\n"));
+        QCOMPARE(toolCalls(log), (QList<QStringList>{{"--user", "daemon-reload"},
+                                                     {"--user", "enable", "--now", "omaplan-reminders.timer"},
+                                                     {"--user", "is-enabled", "omaplan-reminders.timer"},
+                                                     {"--user", "is-active", "omaplan-reminders.timer"}}));
+
+        const QJsonObject status = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("status"),
+                                                                           QStringLiteral("--json")}, &code, &err, env).toUtf8()).object();
+        QCOMPARE(code, 0);
+        QVERIFY(status["installed"].toBool());
+        QVERIFY(status["enabled"].toBool());
+        QVERIFY(status["active"].toBool());
+        const QJsonObject report = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("doctor"), QStringLiteral("--json")},
+                                                                      &code, &err, env).toUtf8()).object();
+        for (const QJsonValue &row : report["checks"].toArray())
+            if (row.toObject()["name"] == QStringLiteral("reminders") || row.toObject()["name"] == QStringLiteral("notifier"))
+                QVERIFY2(row.toObject()["status"] == QStringLiteral("ok"), qPrintable(row.toObject()["detail"].toString()));
+
+        // A unit of the same name the user wrote is not ours to remove.
+        QFile::remove(log);
+        writeFile(units + QStringLiteral("/omaplan-reminders.service"), "[Service]\nExecStart=/bin/true\n", 0644);
+        runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("uninstall")}, &code, &err, env);
+        QVERIFY2(code == 0, qPrintable(err));
+        QVERIFY(!QFileInfo::exists(units + QStringLiteral("/omaplan-reminders.timer")));
+        QCOMPARE(read(units + QStringLiteral("/omaplan-reminders.service")), QStringLiteral("[Service]\nExecStart=/bin/true\n"));
+        QCOMPARE(toolCalls(log), (QList<QStringList>{{"--user", "disable", "--now", "omaplan-reminders.timer"},
+                                                     {"--user", "daemon-reload"}}));
+        // Uninstalled is uninstalled: again changes nothing.
+        runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("uninstall")}, &code, &err, env);
+        QCOMPARE(code, 0);
+        QCOMPARE(toolCalls(log).size(), 2);
+        const QJsonObject off = QJsonDocument::fromJson(runOmaplan(db, {QStringLiteral("reminders"), QStringLiteral("status"),
+                                                                        QStringLiteral("--json")}, &code, &err, env).toUtf8()).object();
+        QVERIFY(!off["installed"].toBool());
+
+        // ExecStart words that systemd would split or expand are quoted.
+        QCOMPARE(Reminders::execWord(QStringLiteral("/opt/my apps/omaplan")), QStringLiteral("\"/opt/my apps/omaplan\""));
+        QCOMPARE(Reminders::execWord(QStringLiteral("/tmp/100%\"$HOME\\x")), QStringLiteral("\"/tmp/100%%\\\"$$HOME\\\\x\""));
+    }
+
+    // The reminder settings are ordinary settings: listed, validated, and an
+    // agent may set them (they only time the user's own reminders).
+    void reminderSettings()
+    {
+        QTemporaryDir dir;
+        const QString cfg = dir.filePath(QStringLiteral("config.toml"));
+        qputenv("OMAPLAN_CONFIG", cfg.toLocal8Bit());
+        QVERIFY(Actions::configSet(QStringLiteral("reminders.lead_minutes"), QStringLiteral("10"), Actions::Caller::Agent).ok);
+        QVERIFY(Actions::configSet(QStringLiteral("reminders.morning"), QStringLiteral("off"), Actions::Caller::Agent).ok);
+        QVERIFY(!Actions::configSet(QStringLiteral("reminders.lead_minutes"), QStringLiteral("soon")).ok);
+        QVERIFY(!Actions::configSet(QStringLiteral("reminders.morning"), QStringLiteral("25")).ok);
+        const AppConfig config = AppConfig::load(cfg);
+        QCOMPARE(config.reminderLeadMinutes, 10);
+        QCOMPARE(config.reminderMorningHour, -1);
+        QFile f(cfg);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()), QStringLiteral("[reminders]\nlead_minutes = 10\nmorning = \"off\"\n"));
+        QVERIFY(Actions::configList().text.contains(QStringLiteral("reminders.lead_minutes = 10")));
+        qputenv("OMAPLAN_CONFIG", "");
+        QCOMPARE(AppConfig::load(cfg + QStringLiteral(".none")).reminderLeadMinutes, 0);
+        QCOMPARE(AppConfig::load(cfg + QStringLiteral(".none")).reminderMorningHour, 8);
     }
 
     // A stored value that today's rules reject (here a long project) does
@@ -4523,7 +5080,10 @@ private slots:
     }
 
     // Runs the real binary with a private database and config.
-    static QString runOmaplan(const QString &db, const QStringList &args, int *code = nullptr) {
+    // With `errText`, stderr goes there instead of after stdout; `extra`
+    // adds to or replaces variables of the environment.
+    static QString runOmaplan(const QString &db, const QStringList &args, int *code = nullptr,
+                              QString *errText = nullptr, const QHash<QString, QString> &extra = {}) {
         QProcess process;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert(QStringLiteral("OMAPLAN_DB"), db);
@@ -4533,11 +5093,17 @@ private slots:
         env.insert(QStringLiteral("LANG"), QStringLiteral("C.UTF-8"));
         env.remove(QStringLiteral("LANGUAGE"));
         env.remove(QStringLiteral("LC_ALL"));
+        for (auto it = extra.begin(); it != extra.end(); ++it)
+            env.insert(it.key(), it.value());
         process.setProcessEnvironment(env);
         process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/../omaplan"), args);
         process.waitForFinished(20000);
         if (code)
             *code = process.exitCode();
+        if (errText) {
+            *errText = QString::fromUtf8(process.readAllStandardError());
+            return QString::fromUtf8(process.readAllStandardOutput());
+        }
         return QString::fromUtf8(process.readAllStandardOutput() + process.readAllStandardError());
     }
 
