@@ -515,6 +515,29 @@ private slots:
         QVERIFY(!twelve.contains("data-color"));
     }
 
+    // As web/test.mjs: a hostile plan.json cannot write markup through a
+    // date (parseWhen() keeps it out, and it is escaped as well), and the
+    // priority is written as a whole number 1 to 3, as priorityOf() in app.js.
+    void renderEscapesPriorityAndDates() {
+        const QString hostile = QStringLiteral("\" onclick=alert(1) x=\"<img src=x>");
+        const QJsonObject task{{QStringLiteral("id"), QStringLiteral("h")}, {QStringLiteral("title"), QStringLiteral("h")},
+                               {QStringLiteral("status"), QStringLiteral("todo")}, {QStringLiteral("priority"), hostile},
+                               {QStringLiteral("deadline"), hostile}, {QStringLiteral("guessed"), QJsonArray()}};
+        const QString page = Render::page(QJsonObject{{QStringLiteral("tasks"), QJsonArray{task}}}, QDate(2026, 11, 23),
+                                          QStringLiteral("en"));
+        QVERIFY(!page.isEmpty());
+        QVERIFY2(!page.contains(QStringLiteral("<img")) && !page.contains(QStringLiteral("\" onclick")), qPrintable(page));
+        QVERIFY(page.contains(QStringLiteral("data-priority=\"3\"")));
+        for (const auto &[given, written] : {std::pair{7.0, 3}, std::pair{1.2, 1}, std::pair{-4.0, 1}}) {
+            QJsonObject t = task;
+            t[QStringLiteral("priority")] = given;
+            t.remove(QStringLiteral("deadline"));
+            const QString p = Render::page(QJsonObject{{QStringLiteral("tasks"), QJsonArray{t}}}, QDate(2026, 11, 23),
+                                           QStringLiteral("en"));
+            QVERIFY2(p.contains(QStringLiteral("data-priority=\"%1\"").arg(written)), qPrintable(QString::number(given)));
+        }
+    }
+
     void snapshotCarriesClockProjectColorsAndPalette() {
         Task blog;
         blog.title = "Post";
