@@ -37,9 +37,14 @@ Rectangle {
         property string key
         property string label
         property bool isDate: false
+        property bool isRepeat: false
         property alias text: textField.text
+        property alias placeholder: textField.placeholderText
         readonly property bool guess: card.guessed(key)
-        readonly property var parsed: isDate && textField.text.trim() !== "" ? Fmt.parseDate(textField.text) : null
+        readonly property var parsed: textField.text.trim() === "" ? null
+                                      : isDate ? Fmt.parseDate(textField.text)
+                                      : isRepeat ? Fmt.parseRepeat(textField.text, startField.text, deadlineField.text)
+                                      : null
         spacing: 2
         Layout.alignment: Qt.AlignTop
         Text {
@@ -75,14 +80,16 @@ Rectangle {
         Text {
             textFormat: Text.PlainText
             font.family: theme.fontFamily
-            visible: field.isDate
+            visible: field.isDate || field.isRepeat
             Layout.fillWidth: true
             elide: Text.ElideRight
             font.pixelSize: Math.round(10 * theme.textScale)
             color: field.parsed && !field.parsed.ok ? theme.danger : theme.muted
             text: {
                 if (!field.parsed)
-                    return " "
+                    return field.isRepeat ? qsTr("Does not repeat") : " "
+                if (field.isRepeat)
+                    return field.parsed.ok ? "↻ " + field.parsed.text : qsTr("not a repeat rule")
                 if (!field.parsed.ok)
                     return qsTr("not a date")
                 const d = Fmt.fromIso(field.parsed.date)
@@ -149,11 +156,21 @@ Rectangle {
             rowSpacing: 4
             // Shares of the row. The short fields still hold their label in a
             // monospace font (Omarchy's), "· guess" included.
-            Field { Layout.fillWidth: true; Layout.preferredWidth: 4; key: "start"; label: qsTr("Start"); isDate: true }
+            Field { id: startField; Layout.fillWidth: true; Layout.preferredWidth: 4; key: "start"; label: qsTr("Start"); isDate: true }
             Field { Layout.fillWidth: true; Layout.preferredWidth: 2; key: "duration_min"; label: qsTr("Minutes") }
-            Field { Layout.fillWidth: true; Layout.preferredWidth: 4; key: "deadline"; label: qsTr("Deadline"); isDate: true }
+            Field { id: deadlineField; Layout.fillWidth: true; Layout.preferredWidth: 4; key: "deadline"; label: qsTr("Deadline"); isDate: true }
             Field { Layout.fillWidth: true; Layout.preferredWidth: 2; key: "project"; label: qsTr("Project") }
             Field { Layout.fillWidth: true; Layout.preferredWidth: 2; key: "priority"; label: qsTr("Priority 1-3") }
+            // A whole row: the rule's sentence needs the width. Emptied, the
+            // task does not repeat.
+            Field {
+                Layout.fillWidth: true
+                Layout.columnSpan: parent.columns
+                key: "repeat"
+                label: qsTr("Repeat")
+                isRepeat: true
+                placeholder: qsTr("e.g. every thursday until 30 november")
+            }
         }
     }
 }

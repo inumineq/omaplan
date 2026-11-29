@@ -55,6 +55,7 @@ Rectangle {
             "project": t.project || "",
             "priority": t.priority ? String(t.priority) : "",
             "notes": t.notes || "",
+            "repeat": t.repeat || "",
             "guessed": t.guessed || []
         }))
         return { engine: engine, state: "ready", tasks: tasks, unclear: proposal.unresolved || [],
@@ -154,7 +155,7 @@ Rectangle {
         if (!columns[col] || columns[col].state !== "ready")
             return
         columns[col].tasks.push({ "title": "", "start": "", "duration_min": "", "deadline": "", "project": "",
-                                  "priority": "", "notes": "", "guessed": [] })
+                                  "priority": "", "notes": "", "repeat": "", "guessed": [] })
         focusCol = col
         focusTask = columns[col].tasks.length - 1
         refresh(col)
@@ -182,6 +183,7 @@ Rectangle {
             if (t.project.trim()) o.project = t.project.trim()
             if (t.start.trim()) o.start = t.start.trim()
             if (t.deadline.trim()) o.deadline = t.deadline.trim()
+            if (t.repeat.trim()) o.repeat = t.repeat.trim()
             if (t.duration_min.trim()) {
                 if (!/^\d+$/.test(t.duration_min.trim())) {
                     problem = qsTr("“%1”: duration must be whole minutes").arg(t.title)

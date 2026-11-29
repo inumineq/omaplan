@@ -20,6 +20,7 @@ struct ProposedTask {
     QDateTime deadline;            // "deadline"; invalid when not set
     bool deadlineHasTime = false;  // true when "deadline" had a time part
     QStringList guessed;           // "guessed": schema field names the engine guessed
+    QString repeat;                // "repeat": a checked rule in canonical RRULE text; empty = none
 
     bool operator==(const ProposedTask &other) const;
     QJsonObject toJson() const;

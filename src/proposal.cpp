@@ -1,5 +1,7 @@
 #include "proposal.h"
 
+#include "recurrence.h"
+
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
@@ -385,6 +387,50 @@ static bool unwrapVibeEventArray(const QString &trimmed, QString *assistantText,
     return true;
 }
 
+// A repeat rule from a model is checked like every other field, but a bad
+// one costs only itself: it becomes an "unresolved" note, so the user sees
+// it, and the task stands without it. A good one is written canonically.
+static QJsonObject withCheckedRepeats(QJsonObject obj)
+{
+    if (!obj.value(QStringLiteral("tasks")).isArray())
+        return obj;
+    QJsonArray tasks = obj.value(QStringLiteral("tasks")).toArray();
+    QJsonArray unresolved = obj.value(QStringLiteral("unresolved")).toArray();
+    bool noted = false;
+    for (qsizetype i = 0; i < tasks.size(); ++i) {
+        QJsonObject task = tasks.at(i).toObject();
+        if (!task.contains(QStringLiteral("repeat")))
+            continue;
+        const QJsonValue value = task.take(QStringLiteral("repeat"));
+        const QString text = value.toString().trimmed();
+        Recurrence rule;
+        QString why;
+        if (value.isString() && text.isEmpty())
+            ; // an empty rule is no rule
+        else if (!value.isString())
+            why = QStringLiteral("not text");
+        else if (!Recurrence::fromRule(text, &rule, &why))
+            ;
+        else if (!task.contains(QStringLiteral("start")) && !task.contains(QStringLiteral("deadline")))
+            why = QStringLiteral("a repeat rule needs a start or a deadline");
+        else
+            task.insert(QStringLiteral("repeat"), rule.toRule());
+        if (!why.isEmpty()) {
+            const QString title = task.value(QStringLiteral("title")).toString();
+            unresolved.append(QStringLiteral("%1: repeat %2 (%3)")
+                                  .arg(title.isEmpty() ? QStringLiteral("?") : title,
+                                       value.isString() ? text : QString::fromUtf8(QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact)),
+                                       why));
+            noted = true;
+        }
+        tasks.replace(i, task);
+    }
+    obj.insert(QStringLiteral("tasks"), tasks);
+    if (noted)
+        obj.insert(QStringLiteral("unresolved"), unresolved);
+    return obj;
+}
+
 ParseResult parseProposal(const QString &rawResponse)
 {
     ParseResult result;
@@ -470,6 +516,8 @@ ParseResult parseProposal(const QString &rawResponse)
         }
     }
 
+    obj = withCheckedRepeats(obj);
+
     const QStringList errors = validateAgainstSchema(obj);
     if (!errors.isEmpty()) {
         result.error = QStringLiteral("Response does not match docs/ai-schema.json: %1\n\nRaw response:\n%2")
@@ -508,6 +556,7 @@ ParseResult parseProposal(const QString &rawResponse)
         const QJsonArray guessed = o.value(QStringLiteral("guessed")).toArray();
         for (const QJsonValue &g : guessed)
             task.guessed.append(g.toString());
+        task.repeat = o.value(QStringLiteral("repeat")).toString();
         proposal.tasks.append(task);
     }
     const QJsonArray unresolved = obj.value(QStringLiteral("unresolved")).toArray();
@@ -528,7 +577,7 @@ bool ProposedTask::operator==(const ProposedTask &other) const
     return title == other.title && notes == other.notes && project == other.project
         && priority == other.priority && start == other.start && startHasTime == other.startHasTime
         && durationMin == other.durationMin && deadline == other.deadline
-        && deadlineHasTime == other.deadlineHasTime && guessed == other.guessed;
+        && deadlineHasTime == other.deadlineHasTime && guessed == other.guessed && repeat == other.repeat;
 }
 
 QJsonObject ProposedTask::toJson() const
@@ -556,6 +605,8 @@ QJsonObject ProposedTask::toJson() const
             g.append(field);
         o.insert(QStringLiteral("guessed"), g);
     }
+    if (!repeat.isEmpty())
+        o.insert(QStringLiteral("repeat"), repeat);
     return o;
 }
 

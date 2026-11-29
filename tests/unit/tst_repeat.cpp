@@ -568,6 +568,30 @@ private slots:
         QVERIFY(!due.first().notified);
     }
 
+    // An approved proposal stores the rule; the user may have typed words
+    // over the engine's rule text on the card, and an unreadable one stops
+    // the approval as an unreadable date does.
+    void approvingAProposalStoresItsRule() {
+        QTemporaryDir dir;
+        Store store(dir.filePath("t.db"));
+        QVERIFY(store.open());
+        Actions actions(&store);
+        const auto proposal = [](const QString &repeat) {
+            return QJsonObject{{"tasks", QJsonArray{QJsonObject{{"title", "Newsletter"}, {"start", "2099-01-01"}, {"repeat", repeat}}}}};
+        };
+        QVERIFY(actions.approve(proposal("FREQ=WEEKLY;BYDAY=TH;UNTIL=20990131"), {}, QStringLiteral("gui")).ok);
+        QVERIFY(actions.approve(proposal("hver anden torsdag"), {}, QStringLiteral("gui")).ok);
+        QStringList rules;
+        for (const Task &t : store.tasks())
+            rules << repeatText(t.repeat);
+        rules.sort();
+        QCOMPARE(rules, (QStringList{"FREQ=WEEKLY;BYDAY=TH;UNTIL=20990131", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH"}));
+        const ActionResult refused = actions.approve(proposal("now and then"), {}, QStringLiteral("gui"));
+        QVERIFY(!refused.ok);
+        QVERIFY2(refused.error.startsWith(QStringLiteral("Newsletter: ")), qPrintable(refused.error));
+        QCOMPARE(store.tasks().size(), 2);
+    }
+
     // --- CLI and MCP ---------------------------------------------------------
 
     void cliNewShowListDoneAndEdit() {

@@ -14,9 +14,11 @@
 // the schema AND it contains at least one task whose title equals an expected
 // task's title (case-insensitive) and whose start date (date part only)
 // matches that expected task's start date (tasks without a start must have
-// none on both sides). Cases whose expected answer has no tasks at all (only
+// none on both sides), and, when the expected task repeats, whose rule says
+// the same once anchored on that start. Cases whose expected answer has no tasks at all (only
 // "unresolved") count as correct when the engine also produced no tasks.
 #include "dateannotate.h"
+#include "recurrence.h"
 #include "engine.h"
 #include "prompt.h"
 #include "proposal.h"
@@ -99,6 +101,17 @@ static bool datePartMatches(const ProposedTask &at, const ProposedTask &et)
     return ad == ed;
 }
 
+// Two rule texts that give the same series from the expected start.
+static bool repeatsMatch(const ProposedTask &actual, const ProposedTask &expected)
+{
+    if (expected.repeat.isEmpty())
+        return actual.repeat.isEmpty();
+    Recurrence a, e;
+    const QDate anchor = expected.start.isValid() ? expected.start.date() : expected.deadline.date();
+    return Recurrence::fromRule(actual.repeat, &a, nullptr) && Recurrence::fromRule(expected.repeat, &e, nullptr)
+           && a.pinnedTo(anchor) == e.pinnedTo(anchor);
+}
+
 // See the comment at the top for the definition of "correct".
 static bool isCorrect(const Proposal &actual, const Proposal &expected)
 {
@@ -108,7 +121,7 @@ static bool isCorrect(const Proposal &actual, const Proposal &expected)
         for (const ProposedTask &at : actual.tasks) {
             if (!titlesMatch(at.title, et.title))
                 continue;
-            if (datePartMatches(at, et))
+            if (datePartMatches(at, et) && repeatsMatch(at, et))
                 return true;
         }
     }

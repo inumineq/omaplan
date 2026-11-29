@@ -531,6 +531,66 @@ private slots:
         QVERIFY(empty.proposal.unresolved.isEmpty());
     }
 
+    // A recurring task is one task with a rule (ADR 0007), not one per date.
+    void aRepeatRuleIsCheckedAndWrittenCanonically()
+    {
+        const ParseResult r = parseProposal(QStringLiteral(
+            R"({"tasks": [{"title": "Nyhedsbrev", "start": "2026-11-05", "repeat": "rrule:freq=weekly;until=20261130;byday=th"}]})"));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.proposal.tasks.size(), 1);
+        QCOMPARE(r.proposal.tasks.first().repeat, QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130"));
+        QVERIFY(r.proposal.unresolved.isEmpty());
+        QCOMPARE(r.proposal.toJson()["tasks"].toArray().first().toObject()["repeat"].toString(),
+                 QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130"));
+        // An empty rule is no rule.
+        const ParseResult none = parseProposal(QStringLiteral(R"({"tasks": [{"title": "A", "start": "2026-11-05", "repeat": ""}]})"));
+        QVERIFY2(none.ok, qPrintable(none.error));
+        QVERIFY(none.proposal.tasks.first().repeat.isEmpty());
+        QVERIFY(none.proposal.unresolved.isEmpty());
+    }
+
+    // A malformed rule from a model costs only the rule: the task stands and
+    // the user reads why in "unresolved". Never a crash, never a silent drop.
+    void aMalformedRepeatBecomesAnUnresolvedNote_data()
+    {
+        QTest::addColumn<QString>("task");
+        QTest::addColumn<QString>("note");
+        QTest::newRow("unsupported") << R"({"title": "Møde", "start": "2026-11-10", "repeat": "FREQ=MONTHLY;BYDAY=2TU"})"
+                                     << "Møde: repeat FREQ=MONTHLY;BYDAY=2TU";
+        QTest::newRow("words") << R"({"title": "Møde", "start": "2026-11-10", "repeat": "every tuesday"})"
+                               << "Møde: repeat every tuesday";
+        QTest::newRow("not text") << R"({"title": "Møde", "start": "2026-11-10", "repeat": {"freq": "weekly"}})"
+                                  << "Møde: repeat";
+        QTest::newRow("no date") << R"({"title": "Møde", "repeat": "FREQ=WEEKLY"})"
+                                 << "start or a deadline";
+    }
+
+    void aMalformedRepeatBecomesAnUnresolvedNote()
+    {
+        QFETCH(QString, task);
+        QFETCH(QString, note);
+        const ParseResult r = parseProposal(QStringLiteral(R"({"tasks": [%1], "unresolved": ["i november"]})").arg(task));
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.proposal.tasks.size(), 1);
+        QCOMPARE(r.proposal.tasks.first().title, QStringLiteral("Møde"));
+        QVERIFY(r.proposal.tasks.first().repeat.isEmpty());
+        QCOMPARE(r.proposal.unresolved.size(), 2);
+        QCOMPARE(r.proposal.unresolved.first(), QStringLiteral("i november"));
+        QVERIFY2(r.proposal.unresolved.last().contains(note), qPrintable(r.proposal.unresolved.last()));
+    }
+
+    void systemPromptAsksForOneRepeatingTask()
+    {
+        PromptContext ctx;
+        ctx.today = QDate(2026, 11, 23);
+        const QString prompt = buildSystemPrompt(ctx);
+        QVERIFY(prompt.contains(QStringLiteral("ONE task with \"repeat\"")));
+        QVERIFY(prompt.contains(QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130")));
+        QVERIFY(!prompt.contains(QStringLiteral("one task per occurrence.")));
+        // The schema in the prompt has the field.
+        QVERIFY(prompt.contains(QStringLiteral("\"repeat\": {\"type\": \"string\"")));
+    }
+
     void systemPromptSeparatesDeadlineFromStart()
     {
         // eval-vibe-3: "skal være klar fredag" / "inden søndag" became start.
@@ -658,6 +718,19 @@ private slots:
         QVERIFY(engine.lastSystemPrompt.contains(QStringLiteral("2026-11-23")));
         QVERIFY(engine.lastSystemPrompt.contains(QStringLiteral("Europe/Copenhagen")));
         QCOMPARE(engine.lastUserPrompt, QStringLiteral("køb mælk i morgen"));
+    }
+
+    // "Every Thursday in November" from an engine that knows the field is
+    // one task with a rule; one that ignores it still works (above).
+    void fakeEngineProposesOneRepeatingTask()
+    {
+        FakeEngine engine;
+        engine.response = R"({"tasks": [{"title": "Nyhedsbrev", "start": "2026-11-05", "repeat": "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130"}]})";
+        Proposal proposal;
+        QString error;
+        QVERIFY(runEngine(engine, QStringLiteral("nyhedsbrev hver torsdag i november"), &proposal, &error));
+        QCOMPARE(proposal.tasks.size(), 1);
+        QCOMPARE(proposal.tasks.first().repeat, QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130"));
     }
 
     void fakeEngineInvalidResponseFailsWithRaw()
@@ -1483,6 +1556,13 @@ private slots:
             QVERIFY2(!input.trimmed().isEmpty(), qPrintable(name));
             const ParseResult r = parseProposal(expectedRaw);
             QVERIFY2(r.ok, qPrintable(base + QLatin1Char(':') + r.error));
+            QVERIFY2(r.proposal.unresolved.isEmpty() || !expectedRaw.contains(QStringLiteral("repeat")), qPrintable(base));
+        }
+        // The cases that describe recurrence expect one task with a rule.
+        for (const char *base : {"04", "15", "25"}) {
+            const ParseResult r = parseProposal(readFixture(QStringLiteral("cases/%1.expected.json").arg(QLatin1String(base))));
+            QCOMPARE(r.proposal.tasks.size(), 1);
+            QVERIFY2(r.proposal.tasks.first().repeat.contains(QStringLiteral("UNTIL=")), base);
         }
     }
 };

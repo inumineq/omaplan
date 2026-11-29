@@ -591,6 +591,15 @@ ActionResult Actions::approve(const QJsonObject &proposalJson, const QString &ca
             || !readDate("deadline", &task.deadline, &task.deadlineHasTime, &error))
             return {false, error, {}, {}};
         task.durationMinutes = o.value(QStringLiteral("duration_min")).toVariant().toInt();
+        // The engine's checked rule text, or the words the user typed over it
+        // in the proposal ("every thursday"); unreadable is an error, as a date.
+        if (const QString rule = o.value(QStringLiteral("repeat")).toString().trimmed(); !rule.isEmpty()) {
+            Recurrence recurrence;
+            QString why;
+            if (!parseRepeat(rule, today, &recurrence, &why))
+                return {false, tr("%1: %2").arg(task.title.isEmpty() ? QStringLiteral("?") : task.title, why), {}, {}};
+            task.repeat = recurrence;
+        }
         const QJsonArray guessed = o.value(QStringLiteral("guessed")).toArray();
         for (const QJsonValue &g : guessed)
             task.guesses.append(guessKeyFromSchema(g.toString()));

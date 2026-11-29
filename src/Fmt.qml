@@ -54,6 +54,15 @@ QtObject {
         void clock24
         return actions.guiParseDate(text)
     }
+    // A typed repeat rule: {ok, error, rule, text}, anchored on the typed
+    // start or deadline; dependencies as parseDate's.
+    function parseRepeat(text, start, deadline) {
+        void lang
+        void settings.dayFirst
+        void settings.dottedIsTime
+        void weekStart
+        return actions.guiParseRepeat(text, start || "", deadline || "")
+    }
     function isoWeek(d) {
         var x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
         var day = x.getUTCDay() || 7

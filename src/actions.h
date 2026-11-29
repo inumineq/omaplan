@@ -135,6 +135,12 @@ public:
     Q_INVOKABLE QJsonObject guiNew(const QVariantMap &fields);
     // Live preview while typing a date: {ok, error, date (ISO), hasTime}.
     Q_INVOKABLE QJsonObject guiParseDate(const QString &text) const;
+    // Live preview while typing a repeat rule: {ok, error, rule, text}, the
+    // rule anchored on `start` (else `deadline`), typed as in the fields,
+    // and `text` its sentence ("Every Thursday until 30 November").
+    Q_INVOKABLE QJsonObject guiParseRepeat(const QString &text, const QString &start, const QString &deadline) const;
+    // The sentence for a stored rule, or that this build cannot read it.
+    Q_INVOKABLE QString guiRepeatText(const QString &rule) const;
 
     // Sends free text to an AI engine (engineChoice empty = config default). The
     // raw text and the date-annotated variant are stored in `captures` with

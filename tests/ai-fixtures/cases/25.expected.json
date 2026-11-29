@@ -1,7 +1,3 @@
 {"tasks": [
-  {"title": "Newsletter", "start": "2026-12-03"},
-  {"title": "Newsletter", "start": "2026-12-10"},
-  {"title": "Newsletter", "start": "2026-12-17"},
-  {"title": "Newsletter", "start": "2026-12-24"},
-  {"title": "Newsletter", "start": "2026-12-31"}
+  {"title": "Newsletter", "start": "2026-12-03", "repeat": "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231"}
 ]}

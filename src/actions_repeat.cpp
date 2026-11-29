@@ -4,6 +4,7 @@
 #include "actions.h"
 
 #include <QCoreApplication>
+#include <QJsonObject>
 #include <QRegularExpression>
 
 #include "datewords.h"
@@ -119,4 +120,32 @@ bool Actions::parseRepeat(const QString &text, const QDate &today, Recurrence *o
         rule.weekStart = DateConvention::active().weekStart;
     *out = rule;
     return true;
+}
+
+QJsonObject Actions::guiParseRepeat(const QString &text, const QString &start, const QString &deadline) const {
+    const QDate today = QDate::currentDate();
+    Recurrence rule;
+    QString error;
+    const bool ok = parseRepeat(text, today, &rule, &error);
+    if (ok) {
+        for (const QString &date : {start, deadline}) {
+            QDateTime anchor;
+            bool hasTime = false;
+            if (!date.trimmed().isEmpty() && parseDateTime(date, today, &anchor, &hasTime)) {
+                rule = rule.pinnedTo(anchor.date());
+                break;
+            }
+        }
+    }
+    return {{QStringLiteral("ok"), ok},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("rule"), ok ? rule.toRule() : QString()},
+            {QStringLiteral("text"), ok ? rule.describe(today) : QString()}};
+}
+
+QString Actions::guiRepeatText(const QString &stored) const {
+    const Repeat repeat = repeatFromText(stored);
+    if (const auto *rule = std::get_if<Recurrence>(&repeat))
+        return rule->describe(QDate::currentDate());
+    return hasRepeat(repeat) ? tr("repeats (unsupported rule)") : QString();
 }

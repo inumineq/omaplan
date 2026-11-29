@@ -1,6 +1,3 @@
 {"tasks": [
-  {"title": "Nyhedsbrev", "start": "2026-11-05"},
-  {"title": "Nyhedsbrev", "start": "2026-11-12"},
-  {"title": "Nyhedsbrev", "start": "2026-11-19"},
-  {"title": "Nyhedsbrev", "start": "2026-11-26"}
+  {"title": "Nyhedsbrev", "start": "2026-11-05", "repeat": "FREQ=WEEKLY;BYDAY=TH;UNTIL=20261130"}
 ]}

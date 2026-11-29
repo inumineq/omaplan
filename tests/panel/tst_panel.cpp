@@ -1310,7 +1310,7 @@ private slots:
         QCOMPARE(tasks.last().toMap().value("title").toString(), QStringLiteral("Eleventh"));
 
         // Every field a task has: around the whole proposal and back to the start.
-        for (int i = 0; i < 11 * 6 + 3; ++i) {
+        for (int i = 0; i < 11 * 7 + 3; ++i) {
             QTest::keyClick(m_window, Qt::Key_Tab);
             pump(40);
             QVERIFY2(shown(), qPrintable(QStringLiteral("Tab %1: the focus is out of view").arg(i + 1)));
@@ -1339,6 +1339,45 @@ private slots:
         QVERIFY(!hasText(view, QStringLiteral("Draft the agenda")));
         QMetaObject::invokeMethod(view, "close");
         pump();
+    }
+
+    // A proposal's repeat rule is shown as a sentence on its card, and the
+    // user can change or remove it before approving.
+    void proposalShowsAndEditsTheRepeatRule() {
+        QQuickItem *view = findType(m_window->contentItem(), "ProposalView");
+        QVERIFY(view);
+        const QVariantMap task{{QStringLiteral("title"), QStringLiteral("Newsletter")},
+                               {QStringLiteral("start"), QStringLiteral("2099-01-01")},
+                               {QStringLiteral("repeat"), QStringLiteral("FREQ=WEEKLY;BYDAY=TH;UNTIL=20990131")}};
+        const QVariantMap answer{{QStringLiteral("tasks"), QVariantList{task}}};
+        QMetaObject::invokeMethod(view, "openSingle", Q_ARG(QVariant, QStringLiteral("newsletter every thursday in january")),
+                                  Q_ARG(QVariant, answer), Q_ARG(QVariant, QString()));
+        pump();
+        QVERIFY(hasText(view, QStringLiteral("↻ Every Thursday until 31 January 2099")));
+        // Tab into the card and on to the repeat field, its last: title,
+        // start, minutes, deadline, project, priority, repeat.
+        for (int i = 0; i < 7; ++i)
+            key(Qt::Key_Tab);
+        key(Qt::Key_A, Qt::ControlModifier);
+        type(QStringLiteral("hver anden torsdag"));
+        QVERIFY(hasText(view, QStringLiteral("↻ Every 2 weeks on Thursday")));
+        QCOMPARE(view->property("columns").toList().first().toMap().value("tasks").toList().first().toMap()
+                     .value("repeat").toString(), QStringLiteral("hver anden torsdag"));
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_Backspace);
+        QVERIFY(hasText(view, QStringLiteral("Does not repeat")));
+        type(QStringLiteral("now and then"));
+        QVERIFY(hasText(view, QStringLiteral("not a repeat rule")));
+        key(Qt::Key_A, Qt::ControlModifier);
+        type(QStringLiteral("every thursday"));
+        const int before = m_store->tasks().size();
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(m_store->tasks().size(), before + 1);
+        bool stored = false;
+        for (const Task &t : m_store->tasks())
+            stored = stored || (t.title == QStringLiteral("Newsletter") && repeatText(t.repeat) == QStringLiteral("FREQ=WEEKLY;BYDAY=TH"));
+        QVERIFY(stored);
+        QVERIFY(!view->property("visible").toBool());
     }
 
     void cleanupTestCase() {
