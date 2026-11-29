@@ -3,6 +3,8 @@
 // a real AI. Each test opens the panel from the closed window.
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFontMetricsF>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QRandomGenerator>
@@ -15,11 +17,13 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <ctime>
 
 #include "actions.h"
 #include "config.h"
 #include "planmodel.h"
 #include "settings.h"
+#include "snapshot.h"
 #include "store.h"
 #include "theme.h"
 #include "uilanguage.h"
@@ -426,6 +430,38 @@ private slots:
         QMetaObject::invokeMethod(m_panel, "close");
     }
 
+    // Text from the user, an agent or a model is drawn as written: "<b>x</b>"
+    // is eight characters, not a bold x, so an <img src=http://...> is never
+    // fetched either. In a task row, the toast and the proposal.
+    void titlesAreShownAsText() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("currentView", 0);
+        const QString markup = QStringLiteral("<b>x</b>");
+        Task t;
+        t.title = markup;
+        t.start = QDateTime(QDate::currentDate(), QTime(11, 0));
+        t.startHasTime = true;
+        const ActionResult created = m_actions->create(t, QStringLiteral("cli"));
+        QVERIFY(created.ok);
+        pump(200);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), markup)));
+
+        root->setProperty("selectedId", created.payload.value("task").toObject().value("id").toString());
+        key(Qt::Key_D);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), QStringLiteral("Deleted “%1” · Ctrl+Z brings it back").arg(markup))));
+
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QVERIFY(proposal);
+        const QVariantMap answer{{QStringLiteral("tasks"), QVariantList{QVariantMap{{QStringLiteral("title"), markup}}}},
+                                 {QStringLiteral("unresolved"), QVariantList{markup}}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, markup), Q_ARG(QVariant, answer),
+                                  Q_ARG(QVariant, QString()));
+        pump(200);
+        QVERIFY(drawnAsWritten(textItem(m_window->contentItem(), QStringLiteral("Not understood: %1").arg(markup))));
+        QMetaObject::invokeMethod(proposal, "close");
+        pump();
+    }
+
     // N5: Esc after switching section restores the hidden field and closes in one go.
     void escapeAfterASectionSwitchCloses() {
         openPanel("engine");
@@ -464,6 +500,140 @@ private slots:
         root->setProperty("currentView", 0);
     }
 
+    // Dropping a task in the week grid on a time that does not exist (the
+    // spring daylight saving gap) is refused with the message `move` gives,
+    // instead of storing the hour after. A time beside the gap still moves.
+    void weekDropIntoTheDaylightSavingGapIsRefused() {
+        const QByteArray oldTz = qgetenv("TZ");
+        qputenv("TZ", "Europe/Copenhagen");
+        tzset();
+        const QDate gapDay(2027, 3, 28); // 02:00-03:00 does not exist
+        QVERIFY2(QDateTime(gapDay, QTime(2, 30)).time() != QTime(2, 30), "no Europe/Copenhagen zone data");
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QVERIFY(calendar);
+        Task t;
+        t.title = QStringLiteral("Night shift");
+        t.start = QDateTime(gapDay, QTime(1, 0));
+        t.startHasTime = true;
+        t.durationMinutes = 30;
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(gapDay, QTime(0, 0)));
+        pump(300);
+        const auto start = [&] { return m_actions->show(id).payload.value("task").toObject().value("start").toString(); };
+        // Drags the task's block from 01:00 by `hours`, measured in the grid,
+        // which the drop reads; a rebuilt block is found afresh each time.
+        const auto dragDown = [&](qreal hours) {
+            QPointer<QQuickItem> chip;
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(m_window->contentItem(), QStringLiteral("Night shift"))), 3000);
+            QQuickItem *flick = chip;
+            while (flick && !flick->inherits("QQuickFlickable"))
+                flick = flick->parentItem();
+            QVERIFY(flick);
+            flick->setProperty("contentY", 0); // 01:00 in view
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(m_window->contentItem(), QStringLiteral("Night shift")))
+                                         && chip->width() > 0 && chip->mapToScene(QPointF(0, 0)).y() > 0, 3000);
+            QQuickItem *grid = flick->property("contentItem").value<QQuickItem *>()->childItems().value(0);
+            QVERIFY(grid);
+            const qreal hourHeight = calendar->property("hourHeight").toReal();
+            const QPointF inGrid = chip->mapToItem(grid, QPointF(4, 4));
+            QCOMPARE(qFloor(inGrid.y() / hourHeight), 1); // the block starts at 01:00
+            const QPoint from = grid->mapToScene(inGrid).toPoint();
+            const QPoint to = grid->mapToScene(inGrid + QPointF(0, hours * hourHeight)).toPoint();
+            QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 8; ++step) {
+                QTest::mouseMove(m_window, from + (to - from) * step / 8);
+                pump(20);
+            }
+            QTest::mouseRelease(m_window, Qt::LeftButton, {}, to);
+            pump(300);
+        };
+        dragDown(1.5); // 01:00 -> 02:30
+        QCOMPARE(start(), QStringLiteral("2027-03-28T01:00"));
+        QVERIFY2(hasText(m_window->contentItem(),
+                         QRegularExpression(QStringLiteral("^02:30 does not exist on 2027-03-28 \\(daylight saving time\\)"))),
+                 "no error for the drop into the gap");
+        dragDown(2); // 01:00 -> 03:00
+        QCOMPARE(start(), QStringLiteral("2027-03-28T03:00"));
+
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        if (oldTz.isNull())
+            qunsetenv("TZ");
+        else
+            qputenv("TZ", oldTz);
+        tzset();
+        pump(100);
+    }
+
+    // The week opens at 07:00 with that hour's label whole, not cut by the
+    // top of the grid, also at a larger text size.
+    void weekShowsTheFirstHourLabelWhole() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("calendarMode", "month");
+        root->setProperty("currentView", 1);
+        pump(100);
+        root->setProperty("calendarMode", "week");
+        pump(300);
+        const QString seven = QLocale().toString(QTime(7, 0), QStringLiteral("HH:mm"));
+        QQuickItem *label = textItem(m_window->contentItem(), seven);
+        QVERIFY(label);
+        QQuickItem *grid = label->parentItem();
+        while (grid && !grid->clip())
+            grid = grid->parentItem();
+        QVERIFY(grid);
+        const QRectF r = label->mapRectToItem(grid, QRectF(0, 0, label->width(), label->height()));
+        QVERIFY2(r.top() >= 0 && r.bottom() <= grid->height(), qPrintable(QStringLiteral("07:00 from %1 to %2").arg(r.top()).arg(r.bottom())));
+        root->setProperty("currentView", 0);
+        pump(100);
+    }
+
+    // A task's time stays whole in its row, also after the text size grows
+    // under a row that is already laid out.
+    void taskTimesStayWhole() {
+        QObject *root = m_engine->rootObjects().first();
+        root->setProperty("currentView", 0);
+        Task t;
+        t.title = QStringLiteral("Timed");
+        t.start = QDateTime(QDate::currentDate(), QTime(9, 0));
+        t.startHasTime = true;
+        t.durationMinutes = 90;
+        const ActionResult created = m_actions->create(t, QStringLiteral("cli"));
+        QVERIFY(created.ok);
+        pump(200);
+        const QRegularExpression time(QStringLiteral("^09:00.10:30$"));
+        const auto timeText = [&] {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *i) {
+                if (i->isVisible() && i->inherits("QQuickText") && time.match(i->property("text").toString()).hasMatch())
+                    found = i;
+                for (QQuickItem *c : i->childItems())
+                    walk(c);
+            };
+            walk(m_window->contentItem());
+            return found;
+        };
+        QVERIFY(timeText());
+        QVERIFY(!timeText()->property("truncated").toBool());
+
+        const QString shell = m_dir.filePath(QStringLiteral("omarchy/shell.toml"));
+        QFile f(shell);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[font]\nbase-size = 18\n");
+        f.close();
+        QTRY_VERIFY_WITH_TIMEOUT(m_theme->textScale() > 1.0, 3000);
+        pump(200);
+        const bool truncated = timeText()->property("truncated").toBool();
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE_WITH_TIMEOUT(m_theme->textScale(), 1.0, 3000);
+        QVERIFY(m_actions->remove(created.payload.value("task").toObject().value("id").toString(), QStringLiteral("cli")).ok);
+        pump();
+        QVERIFY2(!truncated, "the time in the row is cut off after the text grew");
+    }
+
     // Dates and translated words re-render when the language or the first day
     // of the week changes while the window is open.
     void datesFollowLiveChanges() {
@@ -474,8 +644,8 @@ private slots:
         const QString english = QLocale(QLocale::English).toString(today, QStringLiteral("dddd d MMMM"));
         QString danish = QLocale(QLocale::Danish).toString(today, QStringLiteral("dddd d. MMMM"));
         danish[0] = danish[0].toUpper();
-        static const QRegularExpression todayEnglish(QStringLiteral("^Today "));
-        static const QRegularExpression todayDanish(QStringLiteral("^I dag "));
+        static const QRegularExpression todayEnglish(QStringLiteral("^Today$"));
+        static const QRegularExpression todayDanish(QStringLiteral("^I dag$"));
         QVERIFY(hasText(m_window->contentItem(), english));
         QVERIFY(hasText(m_window->contentItem(), todayEnglish));
 
@@ -502,6 +672,32 @@ private slots:
         root->setProperty("currentView", 0);
         pump(200);
         QVERIFY(hasText(m_window->contentItem(), english));
+    }
+
+    // A language with no catalog needs no code for its dates: its own day
+    // and month names, in the English patterns.
+    void datesNeedNoCodeForANewLanguage() {
+        QObject *root = m_engine->rootObjects().first();
+        const QDate today = QDate::currentDate();
+        const QLocale german(QLocale::German);
+        writeConfig(QByteArrayLiteral("language = \"de\"\n"));
+        root->setProperty("currentView", 0);
+        pump(200);
+        QVERIFY2(hasText(m_window->contentItem(), german.toString(today, QStringLiteral("dddd d MMMM"))),
+                 qPrintable(german.toString(today, QStringLiteral("dddd d MMMM"))));
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        pump(200);
+        const QDate monday = today.addDays(1 - today.dayOfWeek());
+        const QDate sunday = monday.addDays(6);
+        const QString range = monday.month() == sunday.month()
+            ? QStringLiteral("%1–%2").arg(monday.day()).arg(german.toString(sunday, QStringLiteral("d MMMM yyyy")))
+            : german.toString(monday, QStringLiteral("d MMM")) + QStringLiteral(" – ") + german.toString(sunday, QStringLiteral("d MMM yyyy"));
+        QVERIFY2(hasText(m_window->contentItem(), QRegularExpression(QStringLiteral("^Week \\d+ · ") + QRegularExpression::escape(range) + '$')),
+                 qPrintable(range));
+        writeConfig(QByteArrayLiteral(""));
+        root->setProperty("currentView", 0);
+        pump(200);
     }
 
     // The timeline keeps every title readable: for generated plans of 1, 10
@@ -641,6 +837,213 @@ private slots:
         pump(100);
     }
 
+    // A plan.json that cannot be written shows in the window's error banner,
+    // and goes once a write succeeds again.
+    void snapshotErrorShowsInTheWindow() {
+        const QString blocker = m_dir.filePath(QStringLiteral("blocked"));
+        QFile file(blocker); // a file where the snapshot's folder should be
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        // Lives as long as the engine that binds to it.
+        auto *snapshotter = new Snapshotter(m_store.get(), blocker + QStringLiteral("/plan.json"), m_engine.get());
+        m_engine->rootContext()->setContextProperty(QStringLiteral("snapshotter"), snapshotter);
+        snapshotter->write();
+        pump();
+        static const QRegularExpression banner(QStringLiteral("^The read-only edition is not updated: .*blocked"));
+        QVERIFY(hasText(m_window->contentItem(), banner));
+        QVERIFY(QFile::remove(blocker));
+        snapshotter->write();
+        pump();
+        QVERIFY(!hasText(m_window->contentItem(), banner));
+    }
+
+    // q and the window manager's close ask while the window holds work no
+    // file has: here a draft kept in the input. Keeping it is the default.
+    void quitAsksWhileWorkIsUnsaved() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QVERIFY(confirm);
+        key(Qt::Key_N);
+        type(QStringLiteral("blog post friday"));
+        key(Qt::Key_Escape); // closes the input; the draft is kept
+
+        key(Qt::Key_Q);
+        QVERIFY(m_window->isVisible());
+        QVERIFY(confirm->isVisible());
+        QVERIFY(hasText(confirm, QStringLiteral("The text you wrote for new tasks is lost.")));
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape);
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(m_window->isVisible());
+
+        m_window->close();
+        pump();
+        QVERIFY(m_window->isVisible());
+        QVERIFY(confirm->isVisible());
+        key(Qt::Key_Return); // Keep working has the focus
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(m_window->isVisible());
+
+        key(Qt::Key_Q);
+        key(Qt::Key_Tab);
+        key(Qt::Key_Return); // Quit
+        QVERIFY(!m_window->isVisible());
+
+        // The rest of the suite goes on in the same window, without the draft.
+        root->setProperty("quitConfirmed", false);
+        QMetaObject::invokeMethod(findType(m_window->contentItem(), "InputOverlay"), "clearDraft");
+        m_window->show();
+        m_window->requestActivate();
+        pump(300);
+        QVERIFY(!root->property("hasUnsavedWork").toBool());
+    }
+
+    // The editor never throws edits away unasked: a click beside the form
+    // does nothing, Esc asks, and Esc on the question keeps editing. Esc
+    // closes at once when nothing changed.
+    void editorAsksBeforeDiscardingEdits() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QVERIFY(editor && confirm);
+        Task t;
+        t.title = QStringLiteral("Edit me");
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        pump();
+
+        QMetaObject::invokeMethod(root, "editTask", Q_ARG(QVariant, id));
+        pump();
+        key(Qt::Key_Escape);
+        QVERIFY2(!editor->isVisible(), "nothing changed, yet Esc did not close");
+
+        QMetaObject::invokeMethod(root, "editTask", Q_ARG(QVariant, id));
+        pump();
+        type(QStringLiteral("Edited"));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, QPoint(8, m_window->height() - 8));
+        pump();
+        QVERIFY2(editor->isVisible(), "a click beside the form closed the editor");
+        key(Qt::Key_Escape);
+        QVERIFY(editor->isVisible());
+        QVERIFY(confirm->isVisible());
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape); // the question's Esc keeps editing
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(editor->isVisible());
+        type(QStringLiteral(" more"));
+        QVERIFY(hasText(editor, QStringLiteral("Edited more")));
+
+        key(Qt::Key_Escape);
+        key(Qt::Key_Tab); // to Discard
+        QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+        key(Qt::Key_Return);
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(m_actions->show(id).payload.value("task").toObject().value("title").toString(), QStringLiteral("Edit me"));
+        QVERIFY(!root->property("modal").toBool());
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        pump();
+    }
+
+    // A proposal, and the user's edits to it, are never thrown away unasked:
+    // Ctrl+R and Ctrl+E do nothing while there is one, and Esc asks. Once
+    // every engine failed, they try again and open the editor. No engine runs.
+    void proposalAsksBeforeDiscarding() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QQuickItem *input = findType(m_window->contentItem(), "InputOverlay");
+        QQuickItem *editor = findType(m_window->contentItem(), "TaskEditor");
+        QVERIFY(proposal && confirm && input && editor);
+        const QVariantMap answer{{QStringLiteral("tasks"), QVariantList{QVariantMap{{QStringLiteral("title"), QStringLiteral("Proposed")}}}}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, answer), Q_ARG(QVariant, QString()));
+        pump();
+        QVERIFY(hasText(proposal, QStringLiteral("Proposed")));
+        key(Qt::Key_R, Qt::ControlModifier);
+        key(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(!input->isVisible() && !editor->isVisible());
+
+        key(Qt::Key_Escape);
+        QVERIFY(confirm->isVisible());
+        QVERIFY(proposal->isVisible());
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape); // keeps the proposal
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(proposal->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Proposed")));
+        key(Qt::Key_Escape);
+        key(Qt::Key_Tab);
+        QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+        key(Qt::Key_Return); // Discard
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(!confirm->isVisible());
+
+        // An engine error: nothing to lose, so Esc closes, and the keys work.
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(editor->isVisible());
+        QMetaObject::invokeMethod(editor, "close");
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_R, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(input->isVisible());
+        key(Qt::Key_Escape);
+        QMetaObject::invokeMethod(proposal, "showSingleError", Q_ARG(QVariant, QStringLiteral("plan it")),
+                                  Q_ARG(QVariant, QStringLiteral("no answer")));
+        pump();
+        key(Qt::Key_Escape);
+        QVERIFY(!proposal->isVisible());
+        QVERIFY(!confirm->isVisible());
+        QMetaObject::invokeMethod(input, "clearDraft");
+        pump();
+    }
+
+    // Every proposed task can be reached from the keyboard: Ctrl+N types
+    // into the new task's title, and Tab walks every field of every task,
+    // each scrolled into view, also those far below the first.
+    void proposalFieldsAreReachableAndShown() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QVERIFY(proposal);
+        QVariantList proposed;
+        for (int i = 1; i <= 10; ++i)
+            proposed << QVariantMap{{QStringLiteral("title"), QStringLiteral("Task %1").arg(i)}};
+        const QVariantMap answer{{QStringLiteral("tasks"), proposed}};
+        QMetaObject::invokeMethod(proposal, "openSingle", Q_ARG(QVariant, QStringLiteral("ten things")),
+                                  Q_ARG(QVariant, answer), Q_ARG(QVariant, QString()));
+        pump();
+        QQuickItem *flick = item(QStringLiteral("proposalTasks:0"));
+        QVERIFY(flick);
+        const auto shown = [&] {
+            QQuickItem *focus = m_window->activeFocusItem();
+            if (!focus || !flick->isAncestorOf(focus) || !focus->inherits("QQuickTextInput"))
+                return false;
+            const QRectF r = focus->mapRectToItem(flick, focus->boundingRect());
+            return r.top() >= 0 && r.bottom() <= flick->height();
+        };
+
+        key(Qt::Key_N, Qt::ControlModifier);
+        QVERIFY2(shown(), "Ctrl+N: the new task's title has no focus, or is out of view");
+        type(QStringLiteral("Eleventh"));
+        const QVariantList tasks = proposal->property("columns").toList().first().toMap().value("tasks").toList();
+        QCOMPARE(tasks.size(), 11);
+        QCOMPARE(tasks.last().toMap().value("title").toString(), QStringLiteral("Eleventh"));
+
+        // Every field a task has: around the whole proposal and back to the start.
+        for (int i = 0; i < 11 * 6 + 3; ++i) {
+            QTest::keyClick(m_window, Qt::Key_Tab);
+            pump(40);
+            QVERIFY2(shown(), qPrintable(QStringLiteral("Tab %1: the focus is out of view").arg(i + 1)));
+        }
+        // Nothing left to lose: the test closes it without the question.
+        QMetaObject::invokeMethod(proposal, "close");
+        pump();
+    }
+
     // A proposal's task cards follow tasks added and removed in place.
     void proposalCardsFollowEdits() {
         QQuickItem *view = findType(m_window->contentItem(), "ProposalView");
@@ -775,6 +1178,32 @@ private:
     // A visible text item showing exactly this text.
     static bool hasText(QQuickItem *root, const QString &text) {
         return hasText(root, QRegularExpression(QLatin1Char('^') + QRegularExpression::escape(text) + QLatin1Char('$')));
+    }
+    // The visible text item showing exactly this text, or null.
+    static QQuickItem *textItem(QQuickItem *root, const QString &text) {
+        for (QQuickItem *child : root->childItems()) {
+            if (!child->isVisible())
+                continue;
+            if (child->property("text").toString() == text && child->property("textFormat").isValid())
+                return child;
+            if (QQuickItem *found = textItem(child, text))
+                return found;
+        }
+        return nullptr;
+    }
+    // Drawn character for character: as wide as its text in its font, which
+    // markup (a bold x for "<b>x</b>") is not.
+    static bool drawnAsWritten(QQuickItem *text) {
+        if (!text)
+            return false;
+        const QFontMetricsF metrics(text->property("font").value<QFont>());
+        const qreal drawn = text->property("contentWidth").toReal();
+        const qreal written = metrics.horizontalAdvance(text->property("text").toString());
+        if (qAbs(drawn - written) <= 2)
+            return true;
+        qWarning("\"%s\" is %.1f px wide, as written it is %.1f px", qPrintable(text->property("text").toString()), drawn,
+                 written);
+        return false;
     }
     static bool hasText(QQuickItem *root, const QRegularExpression &text) {
         for (QQuickItem *child : root->childItems()) {

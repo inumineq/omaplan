@@ -35,6 +35,7 @@ Row {
     ToolTip.text: keyHint === "" || keyInline ? "" : (label !== "" ? label + " (" + keyHint + ")" : keyHint)
 
     Text {
+        textFormat: Text.PlainText
         id: labelText
         font.family: theme.fontFamily
         anchors.verticalCenter: parent.verticalCenter
@@ -91,6 +92,7 @@ Row {
         }
     }
     Text {
+        textFormat: Text.PlainText
         id: hintText
         anchors.verticalCenter: parent.verticalCenter
         visible: seg.keyInline && seg.keyHint !== ""

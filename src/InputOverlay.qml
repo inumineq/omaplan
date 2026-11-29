@@ -19,6 +19,8 @@ Rectangle {
     property string draft: ""
     property int seconds: 0
     property var engines: ({ "default": "", "compare": ["", ""] })
+    // Text written here that no approved proposal has used yet.
+    readonly property bool hasDraft: (visible ? input.text : draft).trim() !== ""
 
     signal compareRequested(string text)
     signal proposalReady(string text, var proposal, string captureId)
@@ -89,7 +91,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(680, parent.width - 48)
         height: column.implicitHeight + 40
-        radius: Math.min(8, theme.radius)
+        radius: theme.radius
         color: theme.surface
         border.color: theme.accent
         border.width: 1
@@ -104,6 +106,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: qsTr("New tasks")
                     font.weight: Font.DemiBold
@@ -169,6 +172,7 @@ Rectangle {
                     implicitHeight: 28
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
@@ -181,6 +185,7 @@ Rectangle {
                             : qsTr("Engine: %1").arg(overlay.engines["default"])
                 }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     visible: !overlay.busy
                     text: qsTr("Ctrl+Enter send · Esc close")

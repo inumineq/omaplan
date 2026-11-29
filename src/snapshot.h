@@ -49,11 +49,15 @@ bool write(Store *store, const QString &path, QString *error = nullptr,
 } // namespace Snapshot
 
 // Rewrites the snapshot after every outermost commit of `store`. A failed
-// snapshot never fails the change itself; it is reported on stderr.
+// snapshot never fails the change itself; it is reported on stderr and in
+// `error`, which the window shows until a write succeeds again.
 class Settings;
 
 class Snapshotter : public QObject {
     Q_OBJECT
+    // Why the last write failed ("<path>: <reason>"), untranslated; empty
+    // after a successful one.
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 public:
     Snapshotter(Store *store, const QString &path, QObject *parent = nullptr);
     QString path() const { return m_path; }
@@ -62,9 +66,14 @@ public:
     void write();
     // Writes again whenever config.toml changes (project colours, the clock).
     void follow(Settings *settings);
+    QString error() const { return m_error; }
+
+signals:
+    void errorChanged();
 
 private:
     Store *m_store;
     QString m_path;
     QString m_language = QStringLiteral("en");
+    QString m_error;
 };

@@ -91,6 +91,16 @@ Item {
             } else {
                 const top = inGrid.y - grabOffset.y
                 const minutes = Math.max(0, Math.min(24 * 60 - 15, Math.round(top / hourHeight * 4) * 15))
+                // A JS Date quietly moves a time in the spring daylight saving
+                // gap (02:30 becomes 03:30), so the wall-clock time is checked
+                // as written, as the command line's move checks it.
+                const wallClock = Fmt.isoDay(date) + " " + String(Math.floor(minutes / 60)).padStart(2, "0") + ":"
+                                  + String(minutes % 60).padStart(2, "0")
+                const parsed = actions.guiParseDate(wallClock)
+                if (!parsed.ok) {
+                    win.notify(parsed.error, true)
+                    return
+                }
                 date.setHours(Math.floor(minutes / 60), minutes % 60)
                 moveTask(task, date, true)
             }
@@ -194,6 +204,7 @@ Item {
             HeaderButton { text: qsTr("Today"); keyHint: "t"; onClicked: cal.goToday() }
             HeaderButton { text: "›"; toolTip: qsTr("Next"); keyHint: "l"; onClicked: cal.page(1) }
             Text {
+                textFormat: Text.PlainText
                 font.family: theme.fontFamily
                 Layout.leftMargin: 10
                 text: cal.mode === "week" ? Fmt.weekTitle(cal.weekStart) : Fmt.capitalize(Fmt.monthTitle(cal.monthStart))
@@ -231,6 +242,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 6
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: Fmt.weekdayShort(parent.parent.date)
@@ -243,6 +255,7 @@ Item {
                                 radius: 13
                                 color: parent.parent.isToday ? theme.accent : "transparent"
                                 Text {
+                                    textFormat: Text.PlainText
                                     font.family: theme.fontFamily
                                     anchors.centerIn: parent
                                     text: parent.parent.parent.date.getDate()
@@ -268,6 +281,7 @@ Item {
                 implicitHeight: rowsShown * 22 + 8
                 Rectangle { anchors.fill: parent; color: theme.surface; radius: Math.min(4, theme.radius) }
                 Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     width: cal.gutter - 6
                     anchors.verticalCenter: parent.verticalCenter
@@ -299,6 +313,7 @@ Item {
                                 }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 visible: allDayCol.items.length > allDayArea.rowsShown
                                 text: qsTr("+%1 more").arg(allDayCol.items.length - allDayArea.rowsShown + 1)
@@ -321,11 +336,19 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 // Start at 07:00, or earlier when the week has an earlier task.
+                // The labels sit centred on their hour line, so stop half a
+                // label above it to show the first one whole.
                 function scrollToWorkday() {
                     let hour = 7
                     for (const b of cal.weekBlocks)
                         hour = Math.min(hour, Math.floor(b.top / 60))
-                    contentY = Math.min(hour * cal.hourHeight, Math.max(0, contentHeight - height))
+                    const top = Math.max(0, hour * cal.hourHeight - Math.ceil(hourLabelMetrics.height / 2))
+                    contentY = Math.min(top, Math.max(0, contentHeight - height))
+                }
+                FontMetrics {
+                    id: hourLabelMetrics
+                    font.family: theme.fontFamily
+                    font.pixelSize: Math.round(10 * theme.textScale)
                 }
                 Component.onCompleted: Qt.callLater(scrollToWorkday)
                 onHeightChanged: if (contentY === 0) Qt.callLater(scrollToWorkday)
@@ -345,9 +368,10 @@ Item {
                             height: cal.hourHeight
                             Rectangle { x: cal.gutter; width: parent.width - cal.gutter; height: 1; color: theme.border; opacity: 0.6 }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 width: cal.gutter - 8
-                                y: -7
+                                y: -Math.round(hourLabelMetrics.height / 2)
                                 visible: parent.index > 0
                                 horizontalAlignment: Text.AlignRight
                                 text: Fmt.hour(parent.index, false)
@@ -466,6 +490,7 @@ Item {
                 Repeater {
                     model: 7
                     delegate: Text {
+                        textFormat: Text.PlainText
                         font.family: theme.fontFamily
                         required property int index
                         width: monthGrid.width / 7
@@ -508,6 +533,7 @@ Item {
                             radius: 11
                             color: cell.isToday ? theme.accent : "transparent"
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 anchors.centerIn: parent
                                 text: cell.date.getDate()
@@ -530,6 +556,7 @@ Item {
                                 }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 font.family: theme.fontFamily
                                 visible: cell.items.length > cell.fits
                                 text: qsTr("+%1 more").arg(cell.items.length - Math.max(0, cell.fits - 1))

@@ -22,6 +22,9 @@ ApplicationWindow {
     Material.foreground: theme.foreground
     Material.background: theme.surface
     Material.roundedScale: theme.radius
+    // A change from another process shows as it happens; coming back to the
+    // window looks once more, whatever the file system said meanwhile.
+    onActiveChanged: if (active) planModel.checkExternalChanges()
 
     // 0 = Overblik, 1 = Kalender, 2 = Liste, 3 = Tidslinje
     property int currentView: 0
@@ -30,10 +33,32 @@ ApplicationWindow {
     property bool helpVisible: false
     // Any overlay that takes the keyboard: the view keys are off meanwhile,
     // so typing "q" or "2" in a text field never quits or switches view.
-    readonly property bool modal: helpVisible || settingsPanel.visible || inputOverlay.visible || proposalView.visible || editor.visible
+    readonly property bool modal: helpVisible || settingsPanel.visible || inputOverlay.visible || proposalView.visible || editor.visible || confirm.visible
     // When an overlay closes, the keyboard goes back to the window. A hidden
     // text field that kept focus would otherwise swallow j, x, n, Ctrl+Z.
     onModalChanged: if (!modal) keySink.forceActiveFocus()
+
+    // Work that lives only in the window: a draft kept in the input, an
+    // edited task, a proposal. Quitting (q, or the window manager closing
+    // the window) asks first, and keeping it is the default.
+    readonly property bool hasUnsavedWork: inputOverlay.hasDraft || editor.dirty || proposalView.hasProposal
+    property bool quitConfirmed: false
+    onClosing: close => {
+        if (!hasUnsavedWork || quitConfirmed)
+            return
+        close.accepted = false
+        const lost = []
+        if (proposalView.hasProposal)
+            lost.push(qsTr("The AI proposal is not added."))
+        if (editor.dirty)
+            lost.push(qsTr("Your changes to the task are not saved."))
+        if (inputOverlay.hasDraft)
+            lost.push(qsTr("The text you wrote for new tasks is lost."))
+        confirm.ask(qsTr("Quit Omaplan?"), lost.join("\n"), qsTr("Quit"), qsTr("Keep working"), () => {
+            win.quitConfirmed = true
+            win.close()
+        })
+    }
 
     readonly property var views: [overviewView, calendarView, listView, ganttView]
     readonly property var currentViewItem: views[currentView]
@@ -133,7 +158,7 @@ ApplicationWindow {
         onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequences: [",", "Ctrl+,"]; enabled: !win.modal || win.helpVisible; onActivated: win.openSettings() }
     Shortcut { sequence: "Esc"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
-    Shortcut { sequence: "q"; enabled: !win.modal; onActivated: Qt.quit() }
+    Shortcut { sequence: "q"; enabled: !win.modal; onActivated: win.close() }
     Shortcut { sequences: ["n", "Space"]; enabled: !win.modal; onActivated: win.openInput() }
     Shortcut { sequence: "a"; enabled: !win.modal; onActivated: win.newTask({}) }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.modal; onActivated: win.undo() }
@@ -189,12 +214,14 @@ ApplicationWindow {
                     contentItem: RowLayout {
                         spacing: 6
                         Text {
+                            textFormat: Text.PlainText
                             text: tab.index + 1
                             color: theme.muted
                             font.pixelSize: Math.round(11 * theme.textScale)
                             font.family: theme.fontFamily
                         }
                         Text {
+                            textFormat: Text.PlainText
                             font.family: theme.fontFamily
                             text: tab.modelData
                             color: win.currentView === tab.index ? theme.foreground : theme.muted
@@ -284,6 +311,7 @@ ApplicationWindow {
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Keyboard shortcuts") + " (?)"
                 contentItem: Text {
+                    textFormat: Text.PlainText
                     font.family: theme.fontFamily
                     text: "?"
                     color: helpButton.hovered ? theme.foreground : theme.muted
@@ -314,19 +342,28 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // The plan could not be read: say so instead of showing an empty plan.
+            // The plan could not be read: say so instead of showing an empty
+            // plan. Nor could plan.json be written: the read-only edition is
+            // going stale. (The panel tests run the window without a
+            // snapshotter.)
             Rectangle {
                 Layout.fillWidth: true
-                visible: planModel.error !== ""
+                visible: errorText.text !== ""
                 implicitHeight: errorText.implicitHeight + 20
                 color: Qt.alpha(theme.danger, 0.18)
                 border.color: theme.danger
                 Text {
+                    textFormat: Text.PlainText
                     id: errorText
                     font.family: theme.fontFamily
                     anchors.fill: parent
                     anchors.margins: 10
-                    text: planModel.error
+                    text: {
+                        const snapshot = typeof snapshotter !== "undefined" ? snapshotter.error : ""
+                        return [planModel.error,
+                                snapshot !== "" ? qsTr("The read-only edition is not updated: %1").arg(snapshot) : ""]
+                            .filter(line => line !== "").join("\n")
+                    }
                     color: theme.foreground
                     wrapMode: Text.Wrap
                 }
@@ -382,6 +419,13 @@ ApplicationWindow {
             onDeleted: title => win.notify(qsTr("Deleted “%1” · Ctrl+Z brings it back").arg(title))
         }
 
+        // Asks before a proposal, an edited task or a draft is lost; above
+        // every overlay.
+        ConfirmOverlay {
+            id: confirm
+            anchors.fill: parent
+        }
+
         // Brief notice when another process (CLI, agent) changed the plan.
         Connections {
             target: planModel
@@ -405,6 +449,7 @@ ApplicationWindow {
             width: Math.min(toastLabel.implicitWidth + 28, parent.width - 48)
             height: toastLabel.implicitHeight + 16
             Text {
+                textFormat: Text.PlainText
                 id: toastLabel
                 font.family: theme.fontFamily
                 anchors.fill: parent

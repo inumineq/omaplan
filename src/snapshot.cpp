@@ -211,6 +211,10 @@ void Snapshotter::write() {
     QString error;
     if (!m_path.isEmpty() && !Snapshot::write(m_store, m_path, &error, m_language))
         QTextStream(stderr) << "omaplan: snapshot: " << error << "\n";
+    if (error != m_error) {
+        m_error = error;
+        emit errorChanged();
+    }
 }
 
 void Snapshotter::follow(Settings *settings) {

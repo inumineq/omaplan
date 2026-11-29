@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <algorithm>
+#include <algorithm>
 #include <cmath>
 
 #include "timeline.h"
@@ -287,9 +288,9 @@ QString renderDay(const QString &date, const QList<Item> &items, const QString &
                               ? QString()
                               : "<span class=\"badge " + badgeClass + "\">" + esc(badgeText) + "</span>";
     const QString body = items.isEmpty() ? "    <p class=\"empty\">" + esc(t["noTasks"]) + "</p>" : renderTaskList(items, t);
-    return "  <section class=\"day" + (extraClass.isEmpty() ? QString() : ' ' + extraClass) + "\" data-date=\"" + date
+    return "  <section class=\"day" + (extraClass.isEmpty() ? QString() : ' ' + extraClass) + "\" data-date=\"" + esc(date)
            + "\">\n"
-           + "    <h3><time datetime=\"" + date + "\">" + esc(formatDateLong(t, date)) + "</time>" + badge + "</h3>\n"
+           + "    <h3><time datetime=\"" + esc(date) + "\">" + esc(formatDateLong(t, date)) + "</time>" + badge + "</h3>\n"
            + body + "\n"
            + "  </section>";
 }
@@ -343,8 +344,8 @@ QString renderListByDate(const QList<Item> &items, const Texts &t, const QString
     }
     QStringList parts;
     for (auto it = groups.cbegin(); it != groups.cend(); ++it)
-        parts << renderGroup("date:" + it.key(),
-                             "<time datetime=\"" + it.key() + "\">" + esc(formatDateLong(t, it.key())) + "</time>",
+        parts << renderGroup("date:" + esc(it.key()),
+                             "<time datetime=\"" + esc(it.key()) + "\">" + esc(formatDateLong(t, it.key())) + "</time>",
                              sortTasks(it.value(), t), t);
     if (!undated.isEmpty())
         parts << renderGroup(QStringLiteral("no-date"), "<span class=\"group-title\">" + esc(t["noDate"]) + "</span>",
@@ -626,7 +627,8 @@ QList<Item> itemsOf(const QJsonObject &plan) {
         o.title = json.value("title").toString();
         o.notes = json.value("notes").toString();
         o.project = json.value("project").toString();
-        o.priority = json.value("priority").toInt(3);
+        // A whole number 1 to 3, whatever plan.json says, as priorityOf() in app.js.
+        o.priority = std::clamp(qRound(json.value("priority").toDouble(3)), 1, 3);
         o.status = json.value("status").toString(QStringLiteral("todo"));
         o.start = json.value("start").toString();
         o.deadline = json.value("deadline").toString();

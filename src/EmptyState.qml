@@ -7,6 +7,7 @@ ColumnLayout {
     property string hint: qsTr("Press n to write tasks in plain text, or a to add one by hand.")
     spacing: 6
     Text {
+        textFormat: Text.PlainText
         font.family: theme.fontFamily
         Layout.alignment: Qt.AlignHCenter
         text: parent.title
@@ -14,6 +15,7 @@ ColumnLayout {
         font.pixelSize: Math.round(16 * theme.textScale)
     }
     Text {
+        textFormat: Text.PlainText
         font.family: theme.fontFamily
         Layout.alignment: Qt.AlignHCenter
         Layout.maximumWidth: 420

@@ -86,7 +86,8 @@ Follow the code around you. In short:
   Engines and network calls are asynchronous; the GUI never blocks.
 - **QML:** one component per `PascalCase.qml` file in `src/`. Colours come from the Omarchy theme, never hard-coded,
   every `Text` binds `font.family: theme.fontFamily`, and every `font.pixelSize` is multiplied by
-  `theme.textScale`, so the window follows Omarchy's text size (a test checks all three). `qmllint` must stay clean. Words in the accent colour use
+  `theme.textScale`, so the window follows Omarchy's text size (a test checks all three). Every `Text` and `Label`
+  also sets `textFormat: Text.PlainText`, so a title or a model's answer is never drawn as HTML (tested too). `qmllint` must stay clean. Words in the accent colour use
   `theme.accentText`; `muted`, `danger` and `success` are already lifted to 4.5:1, so light themes read too.
 - **Comments say why**, not what.
 - **Data contracts** (`docs/ai-schema.json`, `docs/export.md`, `docs/export-schema.json`) change in one commit

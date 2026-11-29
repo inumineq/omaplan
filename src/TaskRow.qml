@@ -76,30 +76,56 @@ Rectangle {
                 font.strikeout: row.done
                 font.pixelSize: Math.round(14 * theme.textScale)
             }
-            Text {
-                font.family: theme.fontFamily
+            // The meta line: time and duration, then the deadline, red when
+            // overdue. Two plain texts, so nothing in it is read as markup.
+            RowLayout {
                 Layout.fillWidth: true
-                visible: text !== ""
-                elide: Text.ElideRight
-                font.pixelSize: Math.round(12 * theme.textScale)
-                color: theme.muted
-                textFormat: Text.StyledText
-                text: {
-                    const parts = []
-                    if (row.showDate && Fmt.valid(row.start))
-                        parts.push(Fmt.relativeShort(row.start, row.today))
-                    if (row.startHasTime)
-                        parts.push(Fmt.timeRange(row.start, row.durationMinutes))
-                    else if (row.durationMinutes > 0)
-                        parts.push(Fmt.duration(row.durationMinutes))
-                    if (Fmt.valid(row.deadline)) {
-                        let d = qsTr("due %1").arg(Fmt.relativeShort(row.deadline, row.today)
-                                                   + (row.deadlineHasTime ? " " + Fmt.time(row.deadline) : ""))
-                        if (row.overdue)
-                            d = "<font color='" + theme.danger + "'>" + d + "</font>"
-                        parts.push(d)
+                visible: metaText.text !== "" || dueText.text !== ""
+                spacing: 0
+                Text {
+                    id: metaText
+                    font.family: theme.fontFamily
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.round(12 * theme.textScale)
+                    color: theme.muted
+                    text: {
+                        void Fmt.lang // Fmt's words follow a language switch
+                        const parts = []
+                        if (row.showDate && Fmt.valid(row.start))
+                            parts.push(Fmt.relativeShort(row.start, row.today))
+                        if (row.startHasTime)
+                            parts.push(Fmt.timeRange(row.start, row.durationMinutes))
+                        else if (row.durationMinutes > 0)
+                            parts.push(Fmt.duration(row.durationMinutes))
+                        return parts.join("  ·  ")
                     }
-                    return parts.join("  ·  ")
+                }
+                Text {
+                    textFormat: Text.PlainText
+                    font.family: theme.fontFamily
+                    visible: metaText.text !== "" && dueText.text !== ""
+                    text: "  ·  "
+                    font.pixelSize: Math.round(12 * theme.textScale)
+                    color: theme.muted
+                }
+                Text {
+                    id: dueText
+                    font.family: theme.fontFamily
+                    Layout.fillWidth: true
+                    // Beside the time, also in a right-to-left layout, whatever
+                    // the text's own direction.
+                    horizontalAlignment: Text.AlignLeft
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.round(12 * theme.textScale)
+                    color: row.overdue ? theme.danger : theme.muted
+                    text: {
+                        if (!Fmt.valid(row.deadline))
+                            return ""
+                        return qsTr("due %1").arg(Fmt.relativeShort(row.deadline, row.today)
+                                                 + (row.deadlineHasTime ? " " + Fmt.time(row.deadline) : ""))
+                    }
                 }
             }
         }
