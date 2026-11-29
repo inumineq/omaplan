@@ -140,7 +140,7 @@ ActionResult Actions::configSet(const QString &name, const QString &rawValue, Ca
     // Read, change and write under a lock, so two writers at once (an agent's
     // parallel calls, the panel and the CLI) never lose each other's change.
     const QString path = AppConfig::defaultPath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
+    ConfigFile::makeDirectory(path);
     QLockFile lock(path + QStringLiteral(".lock"));
     if (!lock.tryLock(10000)) {
         switch (lock.error()) {

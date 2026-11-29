@@ -3571,6 +3571,41 @@ private slots:
         QCOMPARE(f.readAll(), original);
     }
 
+    // config.toml names projects and the engine command: a new one is
+    // private (0600 in a 0700 folder); an existing file keeps its mode, and
+    // a symlink stays a symlink.
+    void configFileIsPrivate()
+    {
+        QTemporaryDir dir;
+        const QString cfg = dir.filePath("omaplan/config.toml");
+        qputenv("OMAPLAN_CONFIG", cfg.toLocal8Bit());
+        const ActionResult r = Actions::configSet("engine.vibe.model", "small");
+        qputenv("OMAPLAN_CONFIG", "");
+        QVERIFY2(r.ok, qPrintable(r.error));
+        const auto mode = [](const QString &path) {
+            struct stat st;
+            return ::lstat(QFile::encodeName(path).constData(), &st) == 0 ? int(st.st_mode & 07777) : -1;
+        };
+        QCOMPARE(mode(cfg), 0600);
+        QCOMPARE(mode(dir.filePath("omaplan")), 0700);
+
+        ConfigFile file(cfg);
+        QFile::setPermissions(cfg, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup);
+        file.set("dates", "order", "mdy");
+        QVERIFY(file.save());
+        QCOMPARE(mode(cfg), 0640);
+
+        const QString target = dir.filePath("dotfiles/omaplan.toml");
+        QVERIFY(QDir().mkpath(dir.filePath("dotfiles")));
+        QVERIFY(QFile::rename(cfg, target));
+        QVERIFY(QFile::link(target, cfg));
+        ConfigFile linked(cfg);
+        linked.set("dates", "clock", "12h");
+        QVERIFY(linked.save());
+        QVERIFY(QFileInfo(cfg).isSymLink());
+        QCOMPARE(AppConfig::load(target).clock, QStringLiteral("12h"));
+    }
+
     // M3: set/get/unset act on the line the program reads, the last one.
     void configWritesTheOccurrenceThatApplies()
     {

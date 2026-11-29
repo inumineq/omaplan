@@ -132,8 +132,12 @@ public:
     QStringList keys(const QString &section) const;
     QString text() const { return m_lines.join(QLatin1Char('\n')); }
     // Refuses (with an error) when the file existed but could not be read:
-    // writing would replace settings this object never saw.
+    // writing would replace settings this object never saw. A new file is
+    // private (0600); an existing one keeps its mode, and a symlink stays.
     bool save(QString *error = nullptr) const;
+    // Creates the folder for a config file at `filePath`, private (0700)
+    // when it is new: the file names projects and the engine command.
+    static bool makeDirectory(const QString &filePath, QString *error = nullptr);
 
 private:
     // line: the last occurrence, the one AppConfig::load uses; lines: all of them.
