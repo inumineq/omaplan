@@ -17,7 +17,6 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
-#include <ctime>
 
 #include "actions.h"
 #include "config.h"
@@ -504,9 +503,6 @@ private slots:
     // spring daylight saving gap) is refused with the message `move` gives,
     // instead of storing the hour after. A time beside the gap still moves.
     void weekDropIntoTheDaylightSavingGapIsRefused() {
-        const QByteArray oldTz = qgetenv("TZ");
-        qputenv("TZ", "Europe/Copenhagen");
-        tzset();
         const QDate gapDay(2027, 3, 28); // 02:00-03:00 does not exist
         QVERIFY2(QDateTime(gapDay, QTime(2, 30)).time() != QTime(2, 30), "no Europe/Copenhagen zone data");
         QObject *root = m_engine->rootObjects().first();
@@ -561,11 +557,6 @@ private slots:
         QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
         calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
         root->setProperty("currentView", 0);
-        if (oldTz.isNull())
-            qunsetenv("TZ");
-        else
-            qputenv("TZ", oldTz);
-        tzset();
         pump(100);
     }
 
