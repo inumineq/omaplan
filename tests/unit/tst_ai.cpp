@@ -22,6 +22,8 @@
 #include <QTest>
 #include <QTimer>
 
+#include <signal.h>
+
 static QString fixturesDir()
 {
     return QStringLiteral(FIXTURES_DIR);
@@ -786,6 +788,36 @@ private slots:
         QString error;
         QVERIFY(!runEngine(*engine, QStringLiteral("x"), nullptr, &error, 5000));
         QVERIFY2(error.contains(QStringLiteral("Timeout"), Qt::CaseInsensitive), qPrintable(error));
+    }
+
+    // A timeout stops the whole engine, also what a shell wrapper started:
+    // nothing keeps running after the run failed.
+    void commandEngineTimeoutKillsTheWholeProcessGroup()
+    {
+        QTemporaryDir dir;
+        const QString pidFile = dir.filePath(QStringLiteral("child.pid"));
+        QFile script(dir.filePath(QStringLiteral("engine.sh")));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral("sleep 30 &\necho $! > '%1'\nwait\n").arg(pidFile).toUtf8());
+        script.close();
+        auto engine = createCommandEngine(QStringLiteral("sh ") + script.fileName());
+        engine->setTimeoutMs(500);
+        QString error;
+        QVERIFY(!runEngine(*engine, QStringLiteral("x"), nullptr, &error, 5000));
+        QFile f(pidFile);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const pid_t child = f.readAll().trimmed().toInt();
+        QVERIFY(child > 0);
+        const auto alive = [child] {
+            QFile stat(QStringLiteral("/proc/%1/stat").arg(child));
+            if (::kill(child, 0) != 0 || !stat.open(QIODevice::ReadOnly))
+                return false;
+            const QByteArray text = stat.readAll();
+            return text.mid(text.lastIndexOf(')') + 2, 1) != "Z"; // a zombie has ended
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!alive(), 2000);
+        if (alive())
+            ::kill(child, SIGKILL);
     }
 
     void emptyCommandLineFails()

@@ -6,6 +6,9 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <signal.h>
+#include <unistd.h>
+
 AiEngine::AiEngine(QObject *parent)
     : QObject(parent)
     , m_timer(new QTimer(this))
@@ -69,6 +72,10 @@ void AiEngine::kill()
     if (m_process) {
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
+            // The engine leads its own process group (see launch), so this
+            // also stops what a wrapper such as `sh -c` started.
+            if (const qint64 pid = m_process->processId(); pid > 0)
+                ::kill(-pid_t(pid), SIGKILL);
             m_process->kill();
             // Bounded wait so the object is never destroyed while the
             // process still runs (SIGKILL is effectively immediate).
@@ -112,6 +119,9 @@ QProcess *AiEngine::launch(const QString &program, const QStringList &arguments,
     connect(m_process, &QProcess::finished, this, &AiEngine::onProcessFinished);
     connect(m_process, &QProcess::errorOccurred, this, &AiEngine::onProcessErrorOccurred);
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
+    // A session and process group of its own, so a timeout or cancel can
+    // signal every process the engine started, not only the direct child.
+    m_process->setChildProcessModifier([] { ::setsid(); });
     // Write stdin only once the process has actually started; writing or
     // closing the channel before start() can lose the EOF, and a command
     // like `cat` would then wait for stdin forever.
