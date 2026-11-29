@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <ctime>
 
 #include "actions.h"
 #include "config.h"
@@ -496,6 +497,75 @@ private slots:
         pump(200);
         QVERIFY(hasText(m_window->contentItem(), twentyFour));
         root->setProperty("currentView", 0);
+    }
+
+    // Dropping a task in the week grid on a time that does not exist (the
+    // spring daylight saving gap) is refused with the message `move` gives,
+    // instead of storing the hour after. A time beside the gap still moves.
+    void weekDropIntoTheDaylightSavingGapIsRefused() {
+        const QByteArray oldTz = qgetenv("TZ");
+        qputenv("TZ", "Europe/Copenhagen");
+        tzset();
+        const QDate gapDay(2027, 3, 28); // 02:00-03:00 does not exist
+        QVERIFY2(QDateTime(gapDay, QTime(2, 30)).time() != QTime(2, 30), "no Europe/Copenhagen zone data");
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QVERIFY(calendar);
+        Task t;
+        t.title = QStringLiteral("Night shift");
+        t.start = QDateTime(gapDay, QTime(1, 0));
+        t.startHasTime = true;
+        t.durationMinutes = 30;
+        const QString id = m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(gapDay, QTime(0, 0)));
+        pump(300);
+        const auto start = [&] { return m_actions->show(id).payload.value("task").toObject().value("start").toString(); };
+        // Drags the task's block from 01:00 by `hours`, measured in the grid,
+        // which the drop reads; a rebuilt block is found afresh each time.
+        const auto dragDown = [&](qreal hours) {
+            QPointer<QQuickItem> chip;
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(m_window->contentItem(), QStringLiteral("Night shift"))), 3000);
+            QQuickItem *flick = chip;
+            while (flick && !flick->inherits("QQuickFlickable"))
+                flick = flick->parentItem();
+            QVERIFY(flick);
+            flick->setProperty("contentY", 0); // 01:00 in view
+            QTRY_VERIFY_WITH_TIMEOUT((chip = textItem(m_window->contentItem(), QStringLiteral("Night shift")))
+                                         && chip->width() > 0 && chip->mapToScene(QPointF(0, 0)).y() > 0, 3000);
+            QQuickItem *grid = flick->property("contentItem").value<QQuickItem *>()->childItems().value(0);
+            QVERIFY(grid);
+            const qreal hourHeight = calendar->property("hourHeight").toReal();
+            const QPointF inGrid = chip->mapToItem(grid, QPointF(4, 4));
+            QCOMPARE(qFloor(inGrid.y() / hourHeight), 1); // the block starts at 01:00
+            const QPoint from = grid->mapToScene(inGrid).toPoint();
+            const QPoint to = grid->mapToScene(inGrid + QPointF(0, hours * hourHeight)).toPoint();
+            QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 8; ++step) {
+                QTest::mouseMove(m_window, from + (to - from) * step / 8);
+                pump(20);
+            }
+            QTest::mouseRelease(m_window, Qt::LeftButton, {}, to);
+            pump(300);
+        };
+        dragDown(1.5); // 01:00 -> 02:30
+        QCOMPARE(start(), QStringLiteral("2027-03-28T01:00"));
+        QVERIFY2(hasText(m_window->contentItem(),
+                         QRegularExpression(QStringLiteral("^02:30 does not exist on 2027-03-28 \\(daylight saving time\\)"))),
+                 "no error for the drop into the gap");
+        dragDown(2); // 01:00 -> 03:00
+        QCOMPARE(start(), QStringLiteral("2027-03-28T03:00"));
+
+        QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        if (oldTz.isNull())
+            qunsetenv("TZ");
+        else
+            qputenv("TZ", oldTz);
+        tzset();
+        pump(100);
     }
 
     // The week opens at 07:00 with that hour's label whole, not cut by the

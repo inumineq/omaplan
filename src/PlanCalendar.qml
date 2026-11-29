@@ -91,6 +91,16 @@ Item {
             } else {
                 const top = inGrid.y - grabOffset.y
                 const minutes = Math.max(0, Math.min(24 * 60 - 15, Math.round(top / hourHeight * 4) * 15))
+                // A JS Date quietly moves a time in the spring daylight saving
+                // gap (02:30 becomes 03:30), so the wall-clock time is checked
+                // as written, as the command line's move checks it.
+                const wallClock = Fmt.isoDay(date) + " " + String(Math.floor(minutes / 60)).padStart(2, "0") + ":"
+                                  + String(minutes % 60).padStart(2, "0")
+                const parsed = actions.guiParseDate(wallClock)
+                if (!parsed.ok) {
+                    win.notify(parsed.error, true)
+                    return
+                }
                 date.setHours(Math.floor(minutes / 60), minutes % 60)
                 moveTask(task, date, true)
             }
