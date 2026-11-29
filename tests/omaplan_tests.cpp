@@ -1013,6 +1013,28 @@ private slots:
         QCOMPARE(task.title, QStringLiteral("Blog"));
     }
 
+    // A database from a newer build fails to open and stays closed, so no
+    // view shows it empty and no write lands in it.
+    void aNewerSchemaLeavesTheStoreClosed()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("newer.db"));
+        {
+            Store store(path);
+            QVERIFY(store.open());
+            QSqlQuery q(store.database());
+            QVERIFY(q.exec(QStringLiteral("PRAGMA user_version=99")));
+        }
+        Store store(path);
+        QString error;
+        QVERIFY(!store.open(&error));
+        QVERIFY2(error.contains(QStringLiteral("newer")), qPrintable(error));
+        QVERIFY(!store.isOpen());
+        PlanModel model(&store);
+        model.setStoreError(error);
+        QCOMPARE(model.property("error").toString(), error);
+    }
+
     // Starts the real binary on `db` without waiting for it.
     static QProcess *startOmaplan(const QString &db, const QStringList &args, QObject *parent) {
         auto *process = new QProcess(parent);

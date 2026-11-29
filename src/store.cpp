@@ -88,7 +88,13 @@ bool Store::open(QString *error) {
     pragma.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
     pragma.exec(QStringLiteral("PRAGMA synchronous=NORMAL"));
 
-    return migrate(error);
+    // A failed migration (e.g. a schema from a newer build) leaves the
+    // store closed, so isOpen() is false and nothing writes into it.
+    if (!migrate(error)) {
+        close();
+        return false;
+    }
+    return true;
 }
 
 bool Store::makePrivateDirectory(const QString &path) {
