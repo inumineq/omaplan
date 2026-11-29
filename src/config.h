@@ -131,6 +131,8 @@ public:
     // Every key set in a section, in file order (for [projects]).
     QStringList keys(const QString &section) const;
     QString text() const { return m_lines.join(QLatin1Char('\n')); }
+    // Refuses (with an error) when the file existed but could not be read:
+    // writing would replace settings this object never saw.
     bool save(QString *error = nullptr) const;
 
 private:
@@ -140,4 +142,5 @@ private:
 
     QString m_path;
     QStringList m_lines;
+    QString m_readError; // set when the file exists but cannot be read
 };

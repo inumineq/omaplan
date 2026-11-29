@@ -383,6 +383,8 @@ ConfigFile::ConfigFile(const QString &path)
         m_lines = splitLines(QString::fromUtf8(file.readAll()));
         if (!m_lines.isEmpty() && m_lines.last().isEmpty())
             m_lines.removeLast(); // the final newline
+    } else if (file.exists()) {
+        m_readError = file.errorString();
     }
 }
 
@@ -474,6 +476,10 @@ void ConfigFile::unset(const QString &section, const QString &key) {
 }
 
 bool ConfigFile::save(QString *error) const {
+    if (!m_readError.isEmpty()) {
+        if (error) *error = QStringLiteral("%1 exists but cannot be read (%2); not replacing it").arg(m_path, m_readError);
+        return false;
+    }
     const QString dir = QFileInfo(m_path).absolutePath();
     if (!QDir().mkpath(dir)) {
         if (error) *error = QStringLiteral("cannot create directory %1").arg(dir);

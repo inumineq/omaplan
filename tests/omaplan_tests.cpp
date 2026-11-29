@@ -3545,6 +3545,32 @@ private slots:
         QVERIFY(timer.elapsed() < 5000); // no waiting for a lock that can never be taken
     }
 
+    // A config.toml that exists but cannot be read is not an empty one:
+    // saving over it would lose every setting and comment.
+    void configSetRefusesToReplaceAnUnreadableFile()
+    {
+        QTemporaryDir dir;
+        const QString cfg = dir.filePath("config.toml");
+        const QByteArray original = "# mine\n[engine]\ndefault = \"claude\"\n";
+        {
+            QFile f(cfg);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(original);
+        }
+        QFile::setPermissions(cfg, QFileDevice::WriteOwner); // 0200
+        if (QFile probe(cfg); probe.open(QIODevice::ReadOnly))
+            QSKIP("running as a user who may read anything (root)");
+        qputenv("OMAPLAN_CONFIG", cfg.toLocal8Bit());
+        const ActionResult r = Actions::configSet("engine.vibe.model", "small");
+        qputenv("OMAPLAN_CONFIG", "");
+        QFile::setPermissions(cfg, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains("cannot be read") && r.error.contains(cfg), qPrintable(r.error));
+        QFile f(cfg);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), original);
+    }
+
     // M3: set/get/unset act on the line the program reads, the last one.
     void configWritesTheOccurrenceThatApplies()
     {
