@@ -19,6 +19,8 @@ Rectangle {
     property string draft: ""
     property int seconds: 0
     property var engines: ({ "default": "", "compare": ["", ""] })
+    // Text written here that no approved proposal has used yet.
+    readonly property bool hasDraft: (visible ? input.text : draft).trim() !== ""
 
     signal compareRequested(string text)
     signal proposalReady(string text, var proposal, string captureId)

@@ -674,6 +674,47 @@ private slots:
         pump(100);
     }
 
+    // q and the window manager's close ask while the window holds work no
+    // file has: here a draft kept in the input. Keeping it is the default.
+    void quitAsksWhileWorkIsUnsaved() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *confirm = findType(m_window->contentItem(), "ConfirmOverlay");
+        QVERIFY(confirm);
+        key(Qt::Key_N);
+        type(QStringLiteral("blog post friday"));
+        key(Qt::Key_Escape); // closes the input; the draft is kept
+
+        key(Qt::Key_Q);
+        QVERIFY(m_window->isVisible());
+        QVERIFY(confirm->isVisible());
+        QVERIFY(hasText(confirm, QStringLiteral("The text you wrote for new tasks is lost.")));
+        QCOMPARE(focusName(), QStringLiteral("confirmKeep"));
+        key(Qt::Key_Escape);
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(m_window->isVisible());
+
+        m_window->close();
+        pump();
+        QVERIFY(m_window->isVisible());
+        QVERIFY(confirm->isVisible());
+        key(Qt::Key_Return); // Keep working has the focus
+        QVERIFY(!confirm->isVisible());
+        QVERIFY(m_window->isVisible());
+
+        key(Qt::Key_Q);
+        key(Qt::Key_Tab);
+        key(Qt::Key_Return); // Quit
+        QVERIFY(!m_window->isVisible());
+
+        // The rest of the suite goes on in the same window, without the draft.
+        root->setProperty("quitConfirmed", false);
+        QMetaObject::invokeMethod(findType(m_window->contentItem(), "InputOverlay"), "clearDraft");
+        m_window->show();
+        m_window->requestActivate();
+        pump(300);
+        QVERIFY(!root->property("hasUnsavedWork").toBool());
+    }
+
     // The editor never throws edits away unasked: a click beside the form
     // does nothing, Esc asks, and Esc on the question keeps editing. Esc
     // closes at once when nothing changed.

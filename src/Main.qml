@@ -35,6 +35,28 @@ ApplicationWindow {
     // text field that kept focus would otherwise swallow j, x, n, Ctrl+Z.
     onModalChanged: if (!modal) keySink.forceActiveFocus()
 
+    // Work that lives only in the window: a draft kept in the input, an
+    // edited task, a proposal. Quitting (q, or the window manager closing
+    // the window) asks first, and keeping it is the default.
+    readonly property bool hasUnsavedWork: inputOverlay.hasDraft || editor.dirty || proposalView.hasProposal
+    property bool quitConfirmed: false
+    onClosing: close => {
+        if (!hasUnsavedWork || quitConfirmed)
+            return
+        close.accepted = false
+        const lost = []
+        if (proposalView.hasProposal)
+            lost.push(qsTr("The AI proposal is not added."))
+        if (editor.dirty)
+            lost.push(qsTr("Your changes to the task are not saved."))
+        if (inputOverlay.hasDraft)
+            lost.push(qsTr("The text you wrote for new tasks is lost."))
+        confirm.ask(qsTr("Quit Omaplan?"), lost.join("\n"), qsTr("Quit"), qsTr("Keep working"), () => {
+            win.quitConfirmed = true
+            win.close()
+        })
+    }
+
     readonly property var views: [overviewView, calendarView, listView, ganttView]
     readonly property var currentViewItem: views[currentView]
 
@@ -133,7 +155,7 @@ ApplicationWindow {
         onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequences: [",", "Ctrl+,"]; enabled: !win.modal || win.helpVisible; onActivated: win.openSettings() }
     Shortcut { sequence: "Esc"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
-    Shortcut { sequence: "q"; enabled: !win.modal; onActivated: Qt.quit() }
+    Shortcut { sequence: "q"; enabled: !win.modal; onActivated: win.close() }
     Shortcut { sequences: ["n", "Space"]; enabled: !win.modal; onActivated: win.openInput() }
     Shortcut { sequence: "a"; enabled: !win.modal; onActivated: win.newTask({}) }
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.modal; onActivated: win.undo() }
