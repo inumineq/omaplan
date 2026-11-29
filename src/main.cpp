@@ -139,6 +139,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("settings", &settings);
     engine.rootContext()->setContextProperty("actions", &actions);
     engine.rootContext()->setContextProperty("planModel", &planModel);
+    engine.rootContext()->setContextProperty("snapshotter", &snapshotter);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

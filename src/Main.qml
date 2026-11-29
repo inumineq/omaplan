@@ -342,10 +342,13 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // The plan could not be read: say so instead of showing an empty plan.
+            // The plan could not be read: say so instead of showing an empty
+            // plan. Nor could plan.json be written: the read-only edition is
+            // going stale. (The panel tests run the window without a
+            // snapshotter.)
             Rectangle {
                 Layout.fillWidth: true
-                visible: planModel.error !== ""
+                visible: errorText.text !== ""
                 implicitHeight: errorText.implicitHeight + 20
                 color: Qt.alpha(theme.danger, 0.18)
                 border.color: theme.danger
@@ -355,7 +358,12 @@ ApplicationWindow {
                     font.family: theme.fontFamily
                     anchors.fill: parent
                     anchors.margins: 10
-                    text: planModel.error
+                    text: {
+                        const snapshot = typeof snapshotter !== "undefined" ? snapshotter.error : ""
+                        return [planModel.error,
+                                snapshot !== "" ? qsTr("The read-only edition is not updated: %1").arg(snapshot) : ""]
+                            .filter(line => line !== "").join("\n")
+                    }
                     color: theme.foreground
                     wrapMode: Text.Wrap
                 }

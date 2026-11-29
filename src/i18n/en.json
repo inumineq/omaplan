@@ -252,6 +252,7 @@
   "The new task has not been added.": "The new task has not been added.",
   "The proposal has no tasks": "The proposal has no tasks",
   "The proposed tasks and your edits to them are not added.": "The proposed tasks and your edits to them are not added.",
+  "The read-only edition is not updated: %1": "The read-only edition is not updated: %1",
   "The task has changes that are not saved.": "The task has changes that are not saved.",
   "The text is %1 characters long; the limit is %2 characters.": "The text is %1 characters long; the limit is %2 characters.",
   "The text you wrote for new tasks is lost.": "The text you wrote for new tasks is lost.",

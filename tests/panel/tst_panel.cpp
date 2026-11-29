@@ -22,6 +22,7 @@
 #include "config.h"
 #include "planmodel.h"
 #include "settings.h"
+#include "snapshot.h"
 #include "store.h"
 #include "theme.h"
 #include "uilanguage.h"
@@ -698,6 +699,26 @@ private slots:
         QVERIFY(m_actions->remove(spanId, QStringLiteral("cli")).ok);
         root->setProperty("currentView", 0);
         pump(100);
+    }
+
+    // A plan.json that cannot be written shows in the window's error banner,
+    // and goes once a write succeeds again.
+    void snapshotErrorShowsInTheWindow() {
+        const QString blocker = m_dir.filePath(QStringLiteral("blocked"));
+        QFile file(blocker); // a file where the snapshot's folder should be
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        // Lives as long as the engine that binds to it.
+        auto *snapshotter = new Snapshotter(m_store.get(), blocker + QStringLiteral("/plan.json"), m_engine.get());
+        m_engine->rootContext()->setContextProperty(QStringLiteral("snapshotter"), snapshotter);
+        snapshotter->write();
+        pump();
+        static const QRegularExpression banner(QStringLiteral("^The read-only edition is not updated: .*blocked"));
+        QVERIFY(hasText(m_window->contentItem(), banner));
+        QVERIFY(QFile::remove(blocker));
+        snapshotter->write();
+        pump();
+        QVERIFY(!hasText(m_window->contentItem(), banner));
     }
 
     // q and the window manager's close ask while the window holds work no

@@ -252,6 +252,7 @@
   "The new task has not been added.": "Den nye opgave er ikke tilføjet.",
   "The proposal has no tasks": "Forslaget har ingen opgaver",
   "The proposed tasks and your edits to them are not added.": "De foreslåede opgaver og dine rettelser i dem bliver ikke tilføjet.",
+  "The read-only edition is not updated: %1": "Læseudgaven bliver ikke opdateret: %1",
   "The task has changes that are not saved.": "Opgaven har ændringer, der ikke er gemt.",
   "The text is %1 characters long; the limit is %2 characters.": "Teksten er %1 tegn lang; grænsen er %2 tegn.",
   "The text you wrote for new tasks is lost.": "Teksten, du skrev til nye opgaver, går tabt.",

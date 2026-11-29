@@ -331,6 +331,35 @@ private slots:
         QCOMPARE(spy.count(), 1);
     }
 
+    // A plan.json that cannot be written is not only on stderr: the
+    // Snapshotter's error says so (for the window) until a write succeeds.
+    void snapshotterReportsAFailedWrite() {
+        QTemporaryDir dir;
+        Store store(dir.filePath(QStringLiteral("t.db")));
+        QVERIFY(store.open());
+        // A file where the snapshot's folder should be: no one can write there.
+        const QString blocker = dir.filePath(QStringLiteral("snap"));
+        QFile file(blocker);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        Snapshotter snapshotter(&store, blocker + QStringLiteral("/plan.json"));
+        QSignalSpy spy(&snapshotter, &Snapshotter::errorChanged);
+        Task task;
+        task.title = QStringLiteral("First");
+        QVERIFY(!store.createTask(task, QStringLiteral("gui")).isEmpty());
+        QCOMPARE(spy.size(), 1);
+        QVERIFY(snapshotter.error().contains(blocker));
+        task.title = QStringLiteral("Second");
+        QVERIFY(!store.createTask(task, QStringLiteral("gui")).isEmpty());
+        QCOMPARE(spy.size(), 1); // the same error, not announced again
+
+        QVERIFY(QFile::remove(blocker));
+        snapshotter.write();
+        QCOMPARE(spy.size(), 2);
+        QVERIFY(snapshotter.error().isEmpty());
+        QCOMPARE(readJsonFile(blocker + QStringLiteral("/plan.json")).value("tasks").toArray().size(), 2);
+    }
+
     // Atomic: the old file stays whole when a write fails, and nothing is
     // left beside it after a successful one.
     void snapshotWriteIsAtomic() {
