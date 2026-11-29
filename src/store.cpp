@@ -618,6 +618,18 @@ QString Store::addCapture(const QString &rawText, const QString &annotatedText, 
     return id;
 }
 
+static Store::Capture rowToCapture(const QSqlQuery &query) {
+    Store::Capture capture;
+    capture.id = query.value("id").toString();
+    capture.rawText = query.value("raw_text").toString();
+    capture.annotatedText = query.value("annotated_text").toString();
+    capture.engine = query.value("engine").toString();
+    capture.model = query.value("model").toString();
+    capture.response = query.value("response").toString();
+    capture.created = QDateTime::fromString(query.value("created").toString(), Qt::ISODateWithMs);
+    return capture;
+}
+
 QList<Store::Capture> Store::captures(QString *error) const {
     QList<Capture> result;
     QSqlQuery query(m_db);
@@ -625,18 +637,24 @@ QList<Store::Capture> Store::captures(QString *error) const {
         if (error) *error = query.lastError().text();
         return result;
     }
-    while (query.next()) {
-        Capture capture;
-        capture.id = query.value("id").toString();
-        capture.rawText = query.value("raw_text").toString();
-        capture.annotatedText = query.value("annotated_text").toString();
-        capture.engine = query.value("engine").toString();
-        capture.model = query.value("model").toString();
-        capture.response = query.value("response").toString();
-        capture.created = QDateTime::fromString(query.value("created").toString(), Qt::ISODateWithMs);
-        result.append(capture);
-    }
+    while (query.next())
+        result.append(rowToCapture(query));
     return result;
+}
+
+bool Store::newestUnusedCapture(Capture *out, QString *error) const {
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral(
+            "SELECT * FROM captures c WHERE NOT EXISTS ("
+            " SELECT 1 FROM tasks t JOIN captures used ON t.capture_id = used.id WHERE used.raw_text = c.raw_text)"
+            " AND c.rowid = (SELECT rowid FROM captures ORDER BY created DESC, rowid DESC LIMIT 1)"))) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    if (!query.next())
+        return false;
+    *out = rowToCapture(query);
+    return true;
 }
 
 Store::Change Store::rowToChange(const QSqlQuery &query) {

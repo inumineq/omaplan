@@ -398,16 +398,21 @@ ApplicationWindow {
             onCompareRequested: text => proposalView.startCompare(text)
             onProposalReady: (text, proposal, captureId) => proposalView.openSingle(text, proposal, captureId)
             onProposalFailed: (text, message) => proposalView.showSingleError(text, message)
+            onReopenRequested: (text, proposal, captureId, engine) => proposalView.openReopened(text, proposal, captureId, engine)
         }
 
         ProposalView {
             id: proposalView
             anchors.fill: parent
             onApproved: count => {
-                inputOverlay.clearDraft()
+                // A reopened proposal has its own text; a different draft
+                // in the input stays.
+                if (inputOverlay.draft.trim() === proposalView.text.trim())
+                    inputOverlay.clearDraft()
                 win.notify(count === 1 ? qsTr("1 task added · Ctrl+Z takes it back")
                                        : qsTr("%1 tasks added · Ctrl+Z takes them back").arg(count))
             }
+            onDiscarded: win.notify(qsTr("Proposal discarded · n, then Alt+R reopens it"))
             onRetryRequested: text => inputOverlay.open(text)
             onCreateYourselfRequested: text => win.newTask({ "title": text })
         }
@@ -432,6 +437,8 @@ ApplicationWindow {
             function onExternalChange(source) {
                 const names = { "cli": qsTr("the command line"), "mcp": qsTr("an agent (MCP)"), "gui": qsTr("another window") }
                 win.notify(qsTr("Changed from %1").arg(names[source] || source))
+                // `omaplan add` stores a proposal that the input can reopen.
+                actions.refreshReopenable()
             }
         }
 

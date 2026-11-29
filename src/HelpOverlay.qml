@@ -46,6 +46,7 @@ Rectangle {
         [qsTr("Writing and proposals"), [
             ["Ctrl+Enter", qsTr("Send / approve / save")],
             ["Alt+S", qsTr("Compare two engines")],
+            ["Alt+R", qsTr("Reopen the last proposal that was not approved, without asking the engine again")],
             ["Ctrl+1 / Ctrl+2", qsTr("Approve the left / right proposal")],
             ["Alt+← / →", qsTr("Choose the left / right proposal")],
             ["Ctrl+N / Ctrl+Delete", qsTr("Add / remove a task in the proposal")],

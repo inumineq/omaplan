@@ -594,6 +594,7 @@ std::unique_ptr<AiEngine> Actions::startGuiEngine(const QString &engineChoice, c
             [this, text, annotated, engineId, model, onReady](const Proposal &p, const QString &raw) {
                 QString error;
                 const QString captureId = m_store->addCapture(text, annotated, engineId, model, raw, &error);
+                refreshReopenable();
                 onReady(p.toJson(), captureId);
             });
     connect(engine.get(), &AiEngine::failed, this, [onFailed](const QString &message) { onFailed(message); });
@@ -650,6 +651,41 @@ void Actions::guiCancelProposal() {
 
 QJsonObject Actions::guiApprove(const QJsonObject &proposalJson, const QString &captureId) {
     return wrapResult(approve(proposalJson, captureId, QStringLiteral("gui")));
+}
+
+Actions::Actions(Store *store, QObject *parent) : QObject(parent), m_store(store) {
+    // An approval, its undo and its redo all change whether the newest
+    // capture was used.
+    connect(this, &Actions::planChanged, this, &Actions::refreshReopenable);
+    refreshReopenable();
+}
+
+void Actions::refreshReopenable() {
+    Store::Capture capture;
+    if (!m_store->isOpen() || !m_store->newestUnusedCapture(&capture))
+        capture = {};
+    if (capture.id == m_reopenable.id)
+        return;
+    m_reopenable = capture;
+    emit reopenableChanged();
+}
+
+QJsonObject Actions::guiReopenProposal() {
+    refreshReopenable();
+    if (m_reopenable.id.isEmpty())
+        return wrapResult({false, tr("There is no proposal to reopen"), {}, {}});
+    // The parser every engine answer goes through, on the answer as stored.
+    const ParseResult parsed = parseProposal(m_reopenable.response);
+    if (!parsed.ok)
+        return wrapResult({false, parsed.error, {}, {}});
+    QString ignored;
+    const auto engine = createEngine(m_reopenable.engine, {}, {}, &ignored);
+    QJsonObject payload;
+    payload["text"] = m_reopenable.rawText;
+    payload["proposal"] = parsed.proposal.toJson();
+    payload["capture_id"] = m_reopenable.id;
+    payload["engine"] = engine ? engine->displayName() : m_reopenable.engine;
+    return wrapResult({true, {}, {}, payload});
 }
 
 ActionResult Actions::list(const ListFilter &filter) {

@@ -32,7 +32,12 @@ Rectangle {
     readonly property bool hasProposal: visible && columns.some(c => c.state === "ready")
     readonly property bool failed: columns.length > 0 && columns.every(c => c.state === "error")
 
+    // The last single proposal discarded in this session, with the user's
+    // edits, so reopening it (Alt+R in the input) brings the edits back.
+    property var discardedEdits: null
+
     signal approved(int count)
+    signal discarded()
     signal retryRequested(string text)
     signal createYourselfRequested(string text)
 
@@ -69,11 +74,25 @@ Rectangle {
         overlay.forceActiveFocus()
     }
 
-    function openSingle(text, proposal, captureId) {
+    function openColumn(text, column) {
         overlay.text = text
-        columns = [columnFrom(actions.guiEngineNames()["default"], proposal, captureId)]
+        discardedEdits = null
+        columns = [column]
         selected = 0
         show()
+    }
+    function openSingle(text, proposal, captureId) {
+        openColumn(text, columnFrom(actions.guiEngineNames()["default"], proposal, captureId))
+    }
+    // A stored proposal again, under the name of the engine that made it,
+    // with the edits it had when it was discarded in this session.
+    function openReopened(text, proposal, captureId, engine) {
+        const column = columnFrom(engine, proposal, captureId)
+        if (discardedEdits && discardedEdits.captureId === captureId) {
+            column.tasks = discardedEdits.tasks
+            column.unclear = discardedEdits.unclear
+        }
+        openColumn(text, column)
     }
     function showSingleError(text, message) {
         overlay.text = text
@@ -119,7 +138,13 @@ Rectangle {
             return
         }
         confirm.ask(qsTr("Discard the proposal?"), qsTr("The proposed tasks and your edits to them are not added."),
-                    qsTr("Discard"), qsTr("Keep the proposal"), overlay.close)
+                    qsTr("Discard"), qsTr("Keep the proposal"), () => {
+                        const c = overlay.columns[0]
+                        overlay.discardedEdits = overlay.comparing ? null
+                            : { captureId: c.captureId, tasks: JSON.parse(JSON.stringify(c.tasks)), unclear: c.unclear }
+                        overlay.close()
+                        overlay.discarded()
+                    })
     }
 
     function setField(col, task, key, value) {

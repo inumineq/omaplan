@@ -1003,6 +1003,89 @@ private slots:
         pump();
     }
 
+    // A discarded proposal comes back with Alt+R in the input, from its
+    // stored answer: the same tasks, the edits made before discarding, and
+    // the engine never runs again. Once approved it no longer reopens, and
+    // undoing the approval makes it reopenable again.
+    void discardedProposalReopensWithoutTheEngine() {
+        QQuickItem *proposal = findType(m_window->contentItem(), "ProposalView");
+        QQuickItem *input = findType(m_window->contentItem(), "InputOverlay");
+        QQuickItem *hint = item(QStringLiteral("reopenHint"));
+        QVERIFY(proposal && input && hint);
+        const QString before = fileText();
+        const QString calls = m_dir.filePath(QStringLiteral("engine-calls"));
+        QFile::remove(calls);
+        QFile engine(m_dir.filePath(QStringLiteral("counting.sh")));
+        QVERIFY(engine.open(QIODevice::WriteOnly));
+        engine.write(QStringLiteral("cat >/dev/null; echo run >> %1; echo '{\"tasks\":[{\"title\":\"Write the blog post\"},"
+                                    "{\"title\":\"Call Client A\"}],\"unresolved\":[]}'\n").arg(calls).toUtf8());
+        engine.close();
+        writeConfig(QStringLiteral("[engine]\ndefault = \"command\"\ncommand = \"sh %1\"\n").arg(engine.fileName()).toUtf8());
+        const auto engineRuns = [&] {
+            QFile f(calls);
+            return f.open(QIODevice::ReadOnly) ? f.readAll().count('\n') : 0;
+        };
+        const auto discard = [&] {
+            key(Qt::Key_Escape);
+            key(Qt::Key_Tab);
+            QCOMPARE(focusName(), QStringLiteral("confirmDiscard"));
+            key(Qt::Key_Return);
+            QVERIFY(!proposal->isVisible());
+        };
+
+        key(Qt::Key_N);
+        QVERIFY(input->isVisible());
+        type(QStringLiteral("blog post friday, call Client A"));
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(proposal->isVisible(), 5000);
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post")));
+        QCOMPARE(engineRuns(), 1);
+        discard();
+        QVERIFY(hasText(m_window->contentItem(), QStringLiteral("Proposal discarded · n, then Alt+R reopens it")));
+
+        key(Qt::Key_N);
+        QVERIFY(hint->isVisible());
+        QCOMPARE(hint->property("text").toString(),
+                 QStringLiteral("Alt+R reopens the last proposal, “blog post friday, call Client A”"));
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(!input->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post")));
+        QVERIFY(hasText(proposal, QStringLiteral("Call Client A")));
+        QCOMPARE(engineRuns(), 1);
+
+        // An edit made before discarding is there again after reopening.
+        key(Qt::Key_Tab);
+        key(Qt::Key_End);
+        type(QStringLiteral(" today"));
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post today")));
+        discard();
+        key(Qt::Key_N);
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(proposal->isVisible());
+        QVERIFY(hasText(proposal, QStringLiteral("Write the blog post today")));
+        QCOMPARE(engineRuns(), 1);
+
+        // Approved: nothing to reopen, so Alt+R leaves the input open.
+        key(Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(!proposal->isVisible());
+        QCOMPARE(m_actions->reopenableText(), QString());
+        key(Qt::Key_N);
+        QVERIFY(!hint->isVisible());
+        key(Qt::Key_R, Qt::AltModifier);
+        QVERIFY(input->isVisible());
+        QVERIFY(!proposal->isVisible());
+        key(Qt::Key_Escape);
+        // Undoing the approval takes the tasks away, so it reopens again.
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(m_actions->reopenableText(), QStringLiteral("blog post friday, call Client A"));
+        QCOMPARE(engineRuns(), 1);
+
+        writeConfig(before.toUtf8());
+        QMetaObject::invokeMethod(input, "clearDraft");
+        pump();
+    }
+
     // Every proposed task can be reached from the keyboard: Ctrl+N types
     // into the new task's title, and Tab walks every field of every task,
     // each scrolled into view, also those far below the first.

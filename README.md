@@ -47,6 +47,7 @@ hovering a button shows its key. `,` (or the gear beside it) opens the settings.
 | `+` / `-` | Timeline: zoom |
 | `Ctrl+Enter` | Send input / approve proposal / save |
 | `Alt+S` | Compare two engines (in the input) |
+| `Alt+R` | Reopen the last proposal that was not approved, without a new AI call (in the input) |
 | `Ctrl+1` / `Ctrl+2` | Approve the left / right proposal when comparing |
 | `Ctrl+N` / `Ctrl+Delete` | Add / remove a task in the proposal |
 | `Tab` | Next field in the proposal |

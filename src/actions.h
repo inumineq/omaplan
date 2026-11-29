@@ -34,8 +34,11 @@ struct ListFilter {
 // three frontends can never behave differently.
 class Actions : public QObject {
     Q_OBJECT
+    // The input text of the proposal guiReopenProposal() brings back (the
+    // newest capture no task came from); empty when there is none.
+    Q_PROPERTY(QString reopenableText READ reopenableText NOTIFY reopenableChanged)
 public:
-    explicit Actions(Store *store, QObject *parent = nullptr) : QObject(parent), m_store(store) {}
+    explicit Actions(Store *store, QObject *parent = nullptr);
 
     ActionResult create(const Task &task, const QString &source);
     ActionResult update(const QString &id, const QJsonObject &patch, const QString &source);
@@ -145,6 +148,15 @@ public:
     // Stops that engine's running Test (its process is killed); no signal.
     Q_INVOKABLE void guiCancelTest(const QString &id);
     Q_INVOKABLE QJsonObject guiApprove(const QJsonObject &proposalJson, const QString &captureId);
+    // The last proposal again, from its stored answer and without asking an
+    // engine: payload {text, proposal, capture_id, engine}. Only a capture
+    // no task came from (Store::newestUnusedCapture), so it never adds a
+    // task twice.
+    Q_INVOKABLE QJsonObject guiReopenProposal();
+    QString reopenableText() const { return m_reopenable.rawText; }
+    // Reads which capture can be reopened again; the window calls it when
+    // another process changed the database (an `omaplan add` stores one).
+    Q_INVOKABLE void refreshReopenable();
 
 signals:
     // Emitted after every mutation, so models and views can reload.
@@ -156,6 +168,7 @@ signals:
     // ok: the engine answered with valid JSON; message: what it proposed, or
     // the error; ms: how long it took.
     void engineTested(const QString &id, bool ok, const QString &message, int ms);
+    void reopenableChanged();
 
 private:
     ActionResult locked(const std::function<ActionResult()> &body);
@@ -175,4 +188,5 @@ private:
     std::unique_ptr<AiEngine> m_engine;
     std::unique_ptr<AiEngine> m_compare[2];
     std::map<QString, std::unique_ptr<AiEngine>> m_tests; // engine id -> its running Test
+    Store::Capture m_reopenable; // empty id: nothing to reopen
 };

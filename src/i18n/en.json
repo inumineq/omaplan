@@ -41,6 +41,7 @@
   "After an engine error: try again / create it yourself": "After an engine error: try again / create it yourself",
   "All": "All",
   "All projects": "All projects",
+  "Alt+R reopens the last proposal, “%1”": "Alt+R reopens the last proposal, “%1”",
   "Answered with %n tasks: %1": {
     "one": "Answered with %n task: %1",
     "other": "Answered with %n tasks: %1"
@@ -204,6 +205,7 @@
   "Project": "Project",
   "Project colours": "Project colours",
   "Proposal": "Proposal",
+  "Proposal discarded · n, then Alt+R reopens it": "Proposal discarded · n, then Alt+R reopens it",
   "Quit": "Quit",
   "Quit Omaplan?": "Quit Omaplan?",
   "Reading dates": "Reading dates",
@@ -215,6 +217,7 @@
   },
   "Redone (%1 changes)": "Redone (%1 changes)",
   "Removed skill from %1": "Removed skill from %1",
+  "Reopen the last proposal that was not approved, without asking the engine again": "Reopen the last proposal that was not approved, without asking the engine again",
   "Right": "Right",
   "Save": "Save",
   "Saved": "Saved",
@@ -258,6 +261,7 @@
   "The task has changes that are not saved.": "The task has changes that are not saved.",
   "The text is %1 characters long; the limit is %2 characters.": "The text is %1 characters long; the limit is %2 characters.",
   "The text you wrote for new tasks is lost.": "The text you wrote for new tasks is lost.",
+  "There is no proposal to reopen": "There is no proposal to reopen",
   "This overview": "This overview",
   "Timeline": "Timeline",
   "Timeline: zoom in / out": "Timeline: zoom in / out",

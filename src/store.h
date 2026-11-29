@@ -88,6 +88,11 @@ public:
     QString addCapture(const QString &rawText, const QString &annotatedText, const QString &engine,
                        const QString &model, const QString &response, QString *error = nullptr);
     QList<Capture> captures(QString *error = nullptr) const;
+    // The newest capture while no task came from it, nor from another
+    // capture of the same text (a compare's other side, or the same text
+    // sent again and approved): reopening it can then not add a task twice.
+    // False when there is none, or the newest one was used.
+    bool newestUnusedCapture(Capture *out, QString *error = nullptr) const;
 
     struct Change {
         qlonglong id = 0;

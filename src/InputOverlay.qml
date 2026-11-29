@@ -8,7 +8,8 @@ import QtQuick.Layouts
 // with Compare (Alt+S) the text goes to two engines at once. While the engine
 // works, the window stays open with a timer, and Esc cancels. The text is kept
 // until a proposal is approved, so an error or a cancel never costs what was
-// written.
+// written. Alt+R reopens the last proposal that was not approved, from its
+// stored answer, without asking the engine again.
 Rectangle {
     id: overlay
     color: Qt.alpha(theme.background, 0.82) // a scrim in the theme's own colour, light or dark
@@ -25,6 +26,7 @@ Rectangle {
     signal compareRequested(string text)
     signal proposalReady(string text, var proposal, string captureId)
     signal proposalFailed(string text, string message)
+    signal reopenRequested(string text, var proposal, string captureId, string engine)
 
     function open(text) {
         engines = actions.guiEngineNames()
@@ -44,6 +46,18 @@ Rectangle {
         visible = false
     }
     function clearDraft() { draft = "" }
+
+    // The draft stays as it is: the reopened proposal has its own text.
+    function reopen() {
+        if (busy || actions.reopenableText === "")
+            return
+        const result = actions.guiReopenProposal()
+        if (!win.check(result))
+            return
+        draft = input.text
+        visible = false
+        reopenRequested(result.payload.text, result.payload.proposal, result.payload.capture_id, result.payload.engine)
+    }
 
     function submit() {
         const text = input.text.trim()
@@ -156,10 +170,27 @@ Rectangle {
                             } else if (event.key === Qt.Key_S && (event.modifiers & Qt.AltModifier) && !overlay.busy) {
                                 overlay.compare = !overlay.compare
                                 event.accepted = true
+                            } else if (event.key === Qt.Key_R && (event.modifiers & Qt.AltModifier)) {
+                                overlay.reopen()
+                                event.accepted = true
                             }
                         }
                     }
                 }
+            }
+
+            // A proposal that was discarded, or left when the window
+            // closed, is one key away; shown only while there is one.
+            Text {
+                objectName: "reopenHint"
+                textFormat: Text.PlainText
+                font.family: theme.fontFamily
+                Layout.fillWidth: true
+                visible: !overlay.busy && actions.reopenableText !== ""
+                text: qsTr("Alt+R reopens the last proposal, “%1”").arg(actions.reopenableText.replace(/\s+/g, " "))
+                elide: Text.ElideRight
+                color: theme.muted
+                font.pixelSize: Math.round(12 * theme.textScale)
             }
 
             RowLayout {
