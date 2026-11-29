@@ -2957,6 +2957,42 @@ private slots:
         QVERIFY(!task({}, false, 60, {}, false).mark.isValid());
     }
 
+    // A day's planned work (dayLoad): the durations of the open tasks that
+    // start on it; tasks without a duration are counted, not timed; done
+    // tasks, deadlines and stretches of whole days add nothing.
+    void dayLoadCountsOpenWorkStartingThatDay()
+    {
+        const QDate mon(2026, 11, 23);
+        auto task = [](QDateTime start, bool startTime, int duration) {
+            Task t;
+            t.start = start;
+            t.startHasTime = startTime;
+            t.durationMinutes = duration;
+            return t;
+        };
+        QList<Task> tasks{task(QDateTime(mon, QTime(9, 0)), true, 90),
+                          task(QDateTime(mon, QTime(0, 0)), false, 120), // a date with a duration
+                          task(QDateTime(mon, QTime(13, 0)), true, 0),
+                          task(QDateTime(mon, QTime(0, 0)), false, 0),   // all day, no duration
+                          task(QDateTime(mon, QTime(0, 0)), false, 2 * 24 * 60),
+                          task(QDateTime(mon.addDays(1), QTime(9, 0)), true, 45)};
+        Task done = task(QDateTime(mon, QTime(15, 0)), true, 60);
+        done.status = Task::Status::Done;
+        Task deadlineOnly;
+        deadlineOnly.deadline = QDateTime(mon, QTime(12, 0));
+        deadlineOnly.deadlineHasTime = true;
+        tasks << done << deadlineOnly;
+        DayLoad load = dayLoad(tasks, mon);
+        QCOMPARE(load.minutes, 210);
+        QCOMPARE(load.unsized, 2);
+        load = dayLoad(tasks, mon.addDays(1));
+        QCOMPARE(load.minutes, 45);
+        QCOMPARE(load.unsized, 0);
+        load = dayLoad(tasks, mon.addDays(2));
+        QCOMPARE(load.minutes, 0);
+        QCOMPARE(load.unsized, 0);
+    }
+
     // Timeline::layout for generated plans: no two tasks overlap in a lane,
     // titles are inside their bar exactly when they fit, never on top of their
     // own bar or mark, never off the axis, and shortened only when no side

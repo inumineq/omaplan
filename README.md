@@ -61,6 +61,9 @@ hovering a button shows its key. `,` (or the gear beside it) opens the settings.
 | `,` or `Ctrl+,` | Settings; there `Alt+1`/`2`/`3` picks the section, Tab and ← / → change a value, `Ctrl+E` opens `config.toml` |
 | `q` | Quit |
 
+The day headers of the week calendar and the timeline show the hours planned that day (the durations of its open
+tasks), and how many of its open tasks have no duration yet.
+
 With the mouse, tasks can be dragged to another day in the calendar, in the week view also to another time. The
 timeline is a Gantt chart: a task with a duration over several days, or with a start and a later deadline, spans
 those days, and its title sits inside the bar when it fits and beside it otherwise. Dragging a bar there moves the

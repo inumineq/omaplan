@@ -837,6 +837,83 @@ private slots:
         pump(100);
     }
 
+    // The week calendar's and the timeline's day headers show the day's
+    // planned work, following tasks added and finished, whole at a large
+    // text size.
+    void dayHeadersShowThePlannedHours() {
+        QObject *root = m_engine->rootObjects().first();
+        QQuickItem *calendar = findType(m_window->contentItem(), "PlanCalendar");
+        QQuickItem *gantt = findType(m_window->contentItem(), "GanttView");
+        QVERIFY(calendar && gantt);
+        // Next week's Monday: no other test's tasks.
+        const QDate monday = QDate::currentDate().addDays(8 - QDate::currentDate().dayOfWeek());
+        const QString day = monday.toString(Qt::ISODate);
+        root->setProperty("calendarMode", "week");
+        root->setProperty("currentView", 1);
+        calendar->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        gantt->setProperty("anchorDate", QDateTime(monday, QTime(0, 0)));
+        gantt->setProperty("zoomIndex", 2);
+        pump(200);
+        // In full, as the header says it where there is room and on hover.
+        const auto shown = [&](const QString &view) {
+            QQuickItem *load = item(view + QLatin1Char(':') + day);
+            return load ? load->property("fullText").toString() : QStringLiteral("<none>");
+        };
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QString());
+
+        const auto create = [&](const QString &title, QTime at, int minutes) {
+            Task t;
+            t.title = title;
+            t.start = QDateTime(monday, at);
+            t.startHasTime = true;
+            t.durationMinutes = minutes;
+            return m_actions->create(t, QStringLiteral("cli")).payload.value("task").toObject().value("id").toString();
+        };
+        const QString workshop = create(QStringLiteral("Plan the workshop"), QTime(9, 0), 90);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("1 h 30 min"));
+        const QString call = create(QStringLiteral("Call Client A"), QTime(11, 0), 0);
+        const QString newsletter = create(QStringLiteral("Write newsletter"), QTime(13, 0), 45);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("2 h 15 min +1 without duration"));
+        QVERIFY(m_actions->setDone(workshop, true, QStringLiteral("cli")).ok);
+        pump();
+        QCOMPARE(shown(QStringLiteral("weekLoad")), QStringLiteral("45 min +1 without duration"));
+
+        root->setProperty("currentView", 3);
+        pump(200);
+        QCOMPARE(shown(QStringLiteral("timelineLoad")), QStringLiteral("45 min +1 without duration"));
+
+        // Larger text: the header says less rather than cutting it off.
+        const QString shell = m_dir.filePath(QStringLiteral("omarchy/shell.toml"));
+        QFile f(shell);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[font]\nbase-size = 18\n");
+        f.close();
+        QTRY_VERIFY_WITH_TIMEOUT(m_theme->textScale() > 1.0, 3000);
+        gantt->setProperty("zoomIndex", 3);
+        pump(200);
+        QList<QQuickItem *> cut;
+        for (const QString &view : {QStringLiteral("timelineLoad"), QStringLiteral("weekLoad")}) {
+            root->setProperty("currentView", view == QLatin1String("weekLoad") ? 1 : 3);
+            pump(200);
+            QQuickItem *load = item(view + QLatin1Char(':') + day);
+            QVERIFY(load && !load->property("text").toString().isEmpty());
+            if (load->property("truncated").toBool())
+                cut << load;
+        }
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE_WITH_TIMEOUT(m_theme->textScale(), 1.0, 3000);
+        for (const QString &id : {workshop, call, newsletter})
+            QVERIFY(m_actions->remove(id, QStringLiteral("cli")).ok);
+        gantt->setProperty("zoomIndex", 2);
+        calendar->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        gantt->setProperty("anchorDate", QDateTime(QDate::currentDate(), QTime(0, 0)));
+        root->setProperty("currentView", 0);
+        pump(100);
+        QVERIFY2(cut.isEmpty(), "a day's planned hours are cut off at a large text size");
+    }
+
     // A plan.json that cannot be written shows in the window's error banner,
     // and goes once a write succeeds again.
     void snapshotErrorShowsInTheWindow() {

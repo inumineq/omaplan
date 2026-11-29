@@ -61,6 +61,9 @@ public:
     QString error() const { return m_error; }
     // Error from opening the store, so the window can say what is wrong.
     void setStoreError(const QString &error);
+    // dayLoad (task.h) for `days` days from `from`: one {minutes, unsized}
+    // map per day. A binding that reads `revision` follows every change.
+    Q_INVOKABLE QVariantList dayLoads(const QDate &from, int days) const;
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;

@@ -46,6 +46,11 @@ can do.
    dragging its right edge changes the duration or the deadline. The read-only edition draws the same chart a
    week per block.
 
+The week calendar's and the timeline's day headers show the work planned that day: the durations of the open tasks
+that start on it ("6 h 30 min"), and how many open tasks start on it without a duration ("+2 without duration"),
+which are counted rather than given a made-up length. Done tasks, deadlines and durations of a day or more are not
+hours of work and add nothing.
+
 The views are different looks at the same data. No view has state of its own beyond zoom/filter.
 
 ## Task model

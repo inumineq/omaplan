@@ -22,6 +22,10 @@
   "(the language's)": "(the language's)",
   "+ Add task": "+ Add task",
   "+%1 more": "+%1 more",
+  "+%n without duration": {
+    "one": "+%n without duration",
+    "other": "+%n without duration"
+  },
   "1 task added · Ctrl+Z takes it back": "1 task added · Ctrl+Z takes it back",
   "12-hour": "12-hour",
   "12-hour clock": "12-hour clock",

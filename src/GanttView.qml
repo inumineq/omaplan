@@ -39,6 +39,8 @@ Item {
         to: Fmt.addDays(gantt.rangeStart, gantt.dayCount - 1)
     }
     readonly property var rows: { void rangeModel.revision; return rangeModel.rows() }
+    // The work planned for each visible day (dayLoad in task.h).
+    readonly property var loads: { void planModel.revision; return planModel.dayLoads(rangeStart, dayCount) }
 
     // The hours each day shows: 07-19 by default, widened to fit the tasks
     // with a time that start in view (and their end, when it is the same day).
@@ -76,6 +78,11 @@ Item {
         id: metrics
         font.family: theme.fontFamily
         font.pixelSize: Math.round(12 * theme.textScale) // as the titles
+    }
+    FontMetrics {
+        id: smallMetrics
+        font.family: theme.fontFamily
+        font.pixelSize: Math.round(10 * theme.textScale) // the planned hours and the hour ticks
     }
 
     // x of a moment inside the visible days.
@@ -273,10 +280,13 @@ Item {
             }
         }
 
-        // Day headers with hour ticks.
+        // Day headers: the day, its planned hours, and hour ticks.
         Item {
+            id: dayHeaders
+            readonly property real loadY: 4 + Math.ceil(metrics.height)
+            readonly property real ticksY: loadY + Math.ceil(smallMetrics.height) + 2
             Layout.fillWidth: true
-            implicitHeight: 40
+            implicitHeight: ticksY + Math.ceil(smallMetrics.height) + 4
             Repeater {
                 model: gantt.dayCount
                 delegate: Item {
@@ -304,6 +314,15 @@ Item {
                         font.pixelSize: Math.round(12 * theme.textScale)
                         font.bold: parent.isToday
                     }
+                    DayLoad {
+                        objectName: "timelineLoad:" + Fmt.isoDay(parent.date)
+                        x: 8
+                        y: dayHeaders.loadY
+                        width: parent.width - 12
+                        // Mirrored to the right in a right-to-left language, under the day's name.
+                        horizontalAlignment: Text.AlignLeft
+                        load: gantt.loads[parent.index] || ({ "minutes": 0, "unsized": 0 })
+                    }
                     // Hour ticks where there is room for them.
                     Repeater {
                         model: gantt.dayWidth / (gantt.lastHour - gantt.firstHour) > 26 ? gantt.lastHour - gantt.firstHour : 0
@@ -313,7 +332,7 @@ Item {
                             required property int index
                             visible: index > 0 && (gantt.dayWidth / (gantt.lastHour - gantt.firstHour) > 44 || index % 2 === 0)
                             x: index / (gantt.lastHour - gantt.firstHour) * gantt.dayWidth - width / 2
-                            y: 22
+                            y: dayHeaders.ticksY
                             text: Fmt.hour(gantt.firstHour + index, true)
                             color: theme.muted
                             font.pixelSize: Math.round(10 * theme.textScale)

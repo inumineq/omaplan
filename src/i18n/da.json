@@ -22,6 +22,10 @@
   "(the language's)": "(sprogets)",
   "+ Add task": "+ Tilføj opgave",
   "+%1 more": "+%1 mere",
+  "+%n without duration": {
+    "one": "+%n uden varighed",
+    "other": "+%n uden varighed"
+  },
   "1 task added · Ctrl+Z takes it back": "1 opgave tilføjet · Ctrl+Z fortryder",
   "12-hour": "12 timer",
   "12-hour clock": "12-timersur",

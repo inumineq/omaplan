@@ -94,6 +94,15 @@ void PlanModel::checkExternalChanges() {
     emit externalChange(source);
 }
 
+QVariantList PlanModel::dayLoads(const QDate &from, int days) const {
+    QVariantList out;
+    for (int i = 0; i < days; ++i) {
+        const DayLoad load = dayLoad(m_tasks, from.addDays(i));
+        out.append(QVariantMap{{QStringLiteral("minutes"), load.minutes}, {QStringLiteral("unsized"), load.unsized}});
+    }
+    return out;
+}
+
 int PlanModel::rowCount(const QModelIndex &parent) const {
     return parent.isValid() ? 0 : m_tasks.size();
 }

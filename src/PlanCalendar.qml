@@ -55,6 +55,9 @@ Item {
         return out
     }
 
+    // The work planned for each day of the week (dayLoad in task.h).
+    readonly property var weekLoads: { void planModel.revision; return planModel.dayLoads(weekStart, 7) }
+
     // A task's colour: its project's (a palette slot from the settings), else the accent.
     function tintOf(t) { void settings.projectColors; return theme.palette[settings.projectColor(t.project)] || theme.accent }
 
@@ -237,9 +240,10 @@ Item {
                         readonly property var date: Fmt.addDays(cal.weekStart, index)
                         readonly property bool isToday: Fmt.sameDay(date, cal.today)
                         width: cal.weekCol
-                        height: 34
+                        height: 34 + Math.ceil(hourLabelMetrics.height)
                         Row {
-                            anchors.centerIn: parent
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 4
                             spacing: 6
                             Text {
                                 textFormat: Text.PlainText
@@ -264,6 +268,14 @@ Item {
                                     font.bold: parent.parent.parent.isToday
                                 }
                             }
+                        }
+                        DayLoad {
+                            objectName: "weekLoad:" + Fmt.isoDay(parent.date)
+                            x: 2
+                            y: 32
+                            width: parent.width - 4
+                            horizontalAlignment: Text.AlignHCenter
+                            load: cal.weekLoads[parent.index] || ({ "minutes": 0, "unsized": 0 })
                         }
                     }
                 }
